@@ -11,13 +11,26 @@ import {
   orderService,
   PaymentMethod, // ✅ import the type that fixes the TS error
 } from '../services/order.service';
+import type {
+  Order as CampusOrder,
+  Product,
+  Role as AppRole,
+  SellerProfile,
+  UoGCampus,
+  User as CampusUser,
+} from '../types/types';
+import {
+  INITIAL_CAMPUS_ORDERS,
+  INITIAL_PRODUCTS,
+  INITIAL_SELLERS,
+} from '../data/campusData';
 
 // ═══════════════════════════════════════════
 // Types
 // ═══════════════════════════════════════════
 
-// ✅ Matches Prisma Role enum — 'courier' not 'rider'
-export type Role = 'customer' | 'courier' | 'admin';
+// ✅ Supports UoG roles (CUSTOMER, SELLER, RIDER, ADMIN) + legacy lowercase values
+export type Role = AppRole;
 
 export interface User {
   id: string;
@@ -27,6 +40,11 @@ export interface User {
   role: Role;
   phone?: string;
   avatarUrl?: string; // ✅ renamed from `avatar`
+  campus?: UoGCampus | string;
+  dormBlock?: string;
+  dormRoom?: string;
+  staffOrStudentId?: string;
+  sellerProfile?: SellerProfile;
 }
 
 export interface CartItem {
@@ -73,6 +91,13 @@ interface AppContextType {
   cartCount: number;
   loading: boolean;
   isAdmin: boolean;
+  isCustomerView: boolean;
+  setIsCustomerView: (value: boolean) => void;
+  campus: UoGCampus | string;
+  setCampus: (campus: UoGCampus | string) => Promise<void>;
+  dormBlock: string;
+  dormRoom: string;
+  setDormLocation: (block: string, room: string) => Promise<void>;
 
   // Cart
   addToCart: (item: {
@@ -112,6 +137,36 @@ interface AppContextType {
     notes?: string;
   }) => Promise<Order>;
   refreshOrders: () => Promise<void>;
+
+  // Campus Multi-Vendor & Delivery State
+  sellers: SellerProfile[];
+  products: Product[];
+  campusOrders: CampusOrder[];
+  activeSeller: SellerProfile;
+  riders: CampusUser[];
+  registerSeller: (data: {
+    businessName: string;
+    category: string;
+    campus: UoGCampus | string;
+    phone: string;
+    licenseUrl?: string;
+  }) => Promise<SellerProfile>;
+  toggleSellerOpen: (sellerId: string, nextOpen?: boolean) => void;
+  approveSeller: (sellerId: string, subscriptionDays?: number) => void;
+  renewSellerSubscription: (sellerId: string, days?: number) => void;
+  upsertProduct: (
+    data: Omit<Product, 'id' | 'sellerId'> & { id?: string; sellerId?: string }
+  ) => Product;
+  toggleProductStock: (productId: string) => void;
+  deleteProduct: (productId: string) => void;
+  updateCampusOrderStatus: (orderId: string, status: CampusOrder['status']) => void;
+  registerRider: (data: {
+    name: string;
+    phone: string;
+    staffOrStudentId: string;
+    campus: UoGCampus | string;
+    password: string;
+  }) => CampusUser;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -127,6 +182,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [favorites, setFavorites] = useState<CartItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isCustomerView, setIsCustomerView] = useState(false);
+  const [campus, setCampusState] = useState<UoGCampus | string>('Tewodros');
+  const [dormBlock, setDormBlock] = useState('');
+  const [dormRoom, setDormRoom] = useState('');
+  const [sellers, setSellers] = useState<SellerProfile[]>(INITIAL_SELLERS);
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [campusOrders, setCampusOrders] = useState<CampusOrder[]>(INITIAL_CAMPUS_ORDERS);
+  const [riders, setRiders] = useState<CampusUser[]>([
+    {
+      id: 'rider-1',
+      name: 'Dawit Kebede',
+      email: 'dawit.rider@uog.edu.et',
+      role: 'RIDER',
+      phone: '+251918993344',
+      campus: 'Tewodros',
+      staffOrStudentId: 'UOG/R/0412',
+    },
+  ]);
 
   // ─── Bootstrap ───
   useEffect(() => {
@@ -136,16 +209,26 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const bootstrap = async () => {
     try {
-      const [storedToken, storedUser, storedCart, storedFav] =
+      const [storedToken, storedUser, storedCart, storedFav, storedCampus, storedDorm] =
         await Promise.all([
           AsyncStorage.getItem('token'),
           AsyncStorage.getItem('user'),
           AsyncStorage.getItem('cart'),
           AsyncStorage.getItem('favorites'),
+          AsyncStorage.getItem('uog_campus'),
+          AsyncStorage.getItem('uog_dorm'),
         ]);
 
       if (storedCart) setCart(JSON.parse(storedCart));
       if (storedFav) setFavorites(JSON.parse(storedFav));
+      if (storedCampus) setCampusState(storedCampus);
+      if (storedDorm) {
+        try {
+          const parsedDorm = JSON.parse(storedDorm);
+          if (parsedDorm?.block) setDormBlock(parsedDorm.block);
+          if (parsedDorm?.room) setDormRoom(parsedDorm.room);
+        } catch {}
+      }
 
       if (storedToken && storedUser) {
         setToken(storedToken);
@@ -262,9 +345,21 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     return newUser;
   };
 
+  const setCampus = async (nextCampus: UoGCampus | string) => {
+    setCampusState(nextCampus);
+    await AsyncStorage.setItem('uog_campus', String(nextCampus));
+  };
+
+  const setDormLocation = async (block: string, room: string) => {
+    setDormBlock(block);
+    setDormRoom(room);
+    await AsyncStorage.setItem('uog_dorm', JSON.stringify({ block, room }));
+  };
+
   const logout = async () => {
     setUser(null);
     setToken(null);
+    setIsCustomerView(false);
     setCart([]);
     setFavorites([]);
     setOrders([]);
@@ -333,10 +428,171 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  // ─── Campus Multi-Vendor Helpers ───
+  const activeSeller =
+    sellers.find((s) => s.id === user?.sellerProfile?.id || s.userId === user?.id) ||
+    sellers[0];
+
+  const registerSeller = async (data: {
+    businessName: string;
+    category: string;
+    campus: UoGCampus | string;
+    phone: string;
+    licenseUrl?: string;
+  }): Promise<SellerProfile> => {
+    const newSeller: SellerProfile = {
+      id: `seller-${Date.now()}`,
+      userId: user?.id,
+      businessName: data.businessName.trim(),
+      category: data.category,
+      campus: data.campus,
+      phone: data.phone.trim(),
+      licenseUrl: data.licenseUrl,
+      rating: 5.0,
+      deliveryTime: '15-20 mins',
+      deliveryFee: 15,
+      isOpen: true,
+      isApproved: false, // Pending admin approval
+      subscriptionExpiry: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    };
+    setSellers((prev) => [newSeller, ...prev]);
+    if (user) {
+      const updatedUser: User = { ...user, sellerProfile: newSeller };
+      setUser(updatedUser);
+      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+    }
+    return newSeller;
+  };
+
+  const toggleSellerOpen = (sellerId: string, nextOpen?: boolean) => {
+    setSellers((prev) =>
+      prev.map((s) =>
+        s.id === sellerId ? { ...s, isOpen: nextOpen ?? !s.isOpen } : s
+      )
+    );
+  };
+
+  const approveSeller = (sellerId: string, subscriptionDays = 30) => {
+    const expiry = new Date(
+      Date.now() + subscriptionDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+    setSellers((prev) =>
+      prev.map((s) =>
+        s.id === sellerId
+          ? { ...s, isApproved: true, subscriptionExpiry: expiry }
+          : s
+      )
+    );
+  };
+
+  const renewSellerSubscription = (sellerId: string, days = 30) => {
+    setSellers((prev) =>
+      prev.map((s) => {
+        if (s.id !== sellerId) return s;
+        const baseMs = Math.max(Date.now(), new Date(s.subscriptionExpiry).getTime());
+        return {
+          ...s,
+          subscriptionExpiry: new Date(
+            baseMs + days * 24 * 60 * 60 * 1000
+          ).toISOString(),
+        };
+      })
+    );
+  };
+
+  const upsertProduct = (
+    data: Omit<Product, 'id' | 'sellerId'> & { id?: string; sellerId?: string }
+  ): Product => {
+    const targetSellerId = data.sellerId || activeSeller.id;
+    const sellerObj = sellers.find((s) => s.id === targetSellerId) || activeSeller;
+    if (data.id) {
+      let updatedItem: Product | undefined;
+      setProducts((prev) =>
+        prev.map((p) => {
+          if (p.id !== data.id) return p;
+          updatedItem = {
+            ...p,
+            ...data,
+            id: p.id,
+            sellerId: targetSellerId,
+            sellerName: data.sellerName || sellerObj.businessName,
+            sellerCampus: data.sellerCampus || sellerObj.campus,
+            updatedAt: new Date().toISOString(),
+          };
+          return updatedItem;
+        })
+      );
+      if (updatedItem) return updatedItem;
+    }
+    const created: Product = {
+      ...data,
+      id: data.id || `prod-${Date.now()}`,
+      sellerId: targetSellerId,
+      sellerName: data.sellerName || sellerObj.businessName,
+      sellerCampus: data.sellerCampus || sellerObj.campus,
+      createdAt: new Date().toISOString(),
+    };
+    setProducts((prev) => [created, ...prev]);
+    return created;
+  };
+
+  const toggleProductStock = (productId: string) => {
+    setProducts((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, inStock: !p.inStock } : p))
+    );
+  };
+
+  const deleteProduct = (productId: string) => {
+    setProducts((prev) => prev.filter((p) => p.id !== productId));
+  };
+
+  const updateCampusOrderStatus = (
+    orderId: string,
+    status: CampusOrder['status']
+  ) => {
+    setCampusOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...o,
+              status,
+              paymentStatus:
+                String(status).toLowerCase() === 'delivered'
+                  ? 'paid'
+                  : o.paymentStatus,
+              updatedAt: new Date().toISOString(),
+            }
+          : o
+      )
+    );
+  };
+
+  const registerRider = (data: {
+    name: string;
+    phone: string;
+    staffOrStudentId: string;
+    campus: UoGCampus | string;
+    password: string;
+  }): CampusUser => {
+    const newRider: CampusUser = {
+      id: `rider-${Date.now()}`,
+      name: data.name.trim(),
+      email: `${data.staffOrStudentId.toLowerCase().replace(/[^a-z0-9]/g, '')}@uog.edu.et`,
+      role: 'RIDER',
+      phone: data.phone.trim(),
+      campus: data.campus,
+      staffOrStudentId: data.staffOrStudentId.trim(),
+      createdAt: new Date().toISOString(),
+    };
+    setRiders((prev) => [newRider, ...prev]);
+    return newRider;
+  };
+
   // ─── Derived ───
   const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = (user?.role || '').toLowerCase() === 'admin';
 
   return (
     <AppContext.Provider
@@ -350,6 +606,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         cartCount,
         loading,
         isAdmin,
+        isCustomerView,
+        setIsCustomerView,
+        campus,
+        setCampus,
+        dormBlock,
+        dormRoom,
+        setDormLocation,
         addToCart,
         removeFromCart,
         updateQuantity,
@@ -361,6 +624,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         refreshUser,
         placeOrder,
         refreshOrders,
+        sellers,
+        products,
+        campusOrders,
+        activeSeller,
+        riders,
+        registerSeller,
+        toggleSellerOpen,
+        approveSeller,
+        renewSellerSubscription,
+        upsertProduct,
+        toggleProductStock,
+        deleteProduct,
+        updateCampusOrderStatus,
+        registerRider,
       }}
     >
       {children}
