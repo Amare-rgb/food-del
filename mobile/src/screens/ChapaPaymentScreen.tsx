@@ -41,7 +41,7 @@ const ChapaPaymentScreen = ({ route, navigation }: any) => {
   const verifyStartedRef = useRef(false);
   const verifyDoneRef = useRef(false);
   const mountedRef = useRef(true);
-  const webViewRef = useRef<WebView>(null);
+  const webViewRef = useRef<WebView<unknown>>(null);
   
   // ✅ FIX: Use ReturnType<typeof setTimeout> instead of NodeJS.Timeout
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -224,7 +224,7 @@ const ChapaPaymentScreen = ({ route, navigation }: any) => {
 
       {checkoutUrl ? (
         <View style={{ flex: 1 }}>
-          <WebView
+          <WebView<unknown>
             ref={webViewRef}
             source={{ uri: checkoutUrl }}
             onNavigationStateChange={onNavChange}

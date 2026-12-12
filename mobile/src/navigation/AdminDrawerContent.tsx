@@ -30,6 +30,8 @@ const MENU_ITEMS: MenuItem[] = [
   { label: 'Orders', icon: 'receipt-outline', screen: 'AdminOrders', color: '#4A90E2' },
   { label: 'Foods', icon: 'fast-food-outline', screen: 'AdminFoods', color: '#F5A623' },
   { label: 'Users', icon: 'people-outline', screen: 'AdminUsers', color: '#9B51E0' },
+  { label: 'Sellers', icon: 'storefront-outline', screen: 'AdminSellers', color: '#1B5E20' },
+  { label: 'Add Rider', icon: 'bicycle-outline', screen: 'AdminAddRider', color: '#E5A93C' },
   { label: 'Settings', icon: 'settings-outline', screen: 'AdminSettings', color: '#27AE60' },
 ];
 

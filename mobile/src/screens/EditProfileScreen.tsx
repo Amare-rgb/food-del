@@ -18,6 +18,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useApp } from '../context/AppContext';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
 import { apiClient } from '../utils/api';
+import CustomerBottomBar from '../components/CustomerBottomBar';
 
 const EditProfileScreen = ({ navigation }: any) => {
   const { user, refreshUser } = useApp();
@@ -199,6 +200,7 @@ const EditProfileScreen = ({ navigation }: any) => {
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
+      <CustomerBottomBar activeTab="Profile" />
     </SafeAreaView>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -7,25 +7,45 @@ import {
   TouchableOpacity,
   Image,
   FlatList,
-  ActivityIndicator,
-  Alert,
+  TextInput,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+
 import { useApp } from '../context/AppContext';
 import { apiClient, ENDPOINTS, API_URL } from '../utils/api';
-import { COLORS, SIZES, FONTS } from '../utils/theme';
-import { formatPrice } from '../utils/format';
+import {
+  UOG_CAMPUSES,
+  UOG_THEME,
+  isLoungeCategory,
+  isSellerVisible,
+  isShopCategory,
+  type CampusCardMeta,
+} from '../data/campusData';
+import SellerCard from '../components/SellerCard';
+import ProductGridCard from '../components/ProductGridCard';
+import type { Product, SellerProfile } from '../types/types';
+
+const POPULAR_MARKET_CATEGORIES = new Set([
+  'lunch',
+  'snacks',
+  'drinks',
+  'food',
+  'breakfast',
+  'dinner',
+  'beverages',
+  'juice',
+]);
 
 const SERVER_URL = API_URL.replace(/\/api\/?$/, '');
 
-// ✅ Accepts Cloudinary URL directly; falls back to absolute-path prefixing
-const getAvatarUri = (avatar?: string | null): string | null => {
-  if (!avatar || !avatar.trim()) return null;
-  if (/^(https?:|file:|content:|data:)/i.test(avatar)) return avatar;
-  return `${SERVER_URL}${avatar.startsWith('/') ? '' : '/'}${avatar}`;
+const getImageUri = (path?: string | null): string | null => {
+  if (!path || !path.trim()) return null;
+  if (/^(https?:|file:|content:|data:)/i.test(path)) return path;
+  return `${SERVER_URL}${path.startsWith('/') ? '' : '/'}${path}`;
 };
 
 const toList = (res: any, key?: string): any[] => {
@@ -38,530 +58,578 @@ const toList = (res: any, key?: string): any[] => {
   return [];
 };
 
-const norm = (s?: string) => (s || '').trim().toLowerCase();
+/**
+ * Interleave products across different campus lounges and shops so Popular Market
+ * surfaces variety from Tewodros, Maraki, and Atse Fasil vendors first.
+ */
+const interleaveByVendor = (items: Product[]): Product[] => {
+  const buckets = new Map<string, Product[]>();
+  for (const item of items) {
+    const key = item.sellerId || item.sellerName || 'other';
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key)!.push(item);
+  }
+  const queues = Array.from(buckets.values());
+  const mixed: Product[] = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const q of queues) {
+      const next = q.shift();
+      if (next) {
+        mixed.push(next);
+        added = true;
+      }
+    }
+  }
+  return mixed;
+};
 
 const HomeScreen = ({ navigation }: any) => {
-  const { user, refreshUser, cart } = useApp();
+  const {
+    user,
+    token,
+    refreshUser,
+    cart,
+    addToCart,
+    setCampus,
+    sellers,
+    products,
+  } = useApp();
 
-  const [categories, setCategories] = useState<any[]>([]);
-  const [foods, setFoods] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [backendProducts, setBackendProducts] = useState<Product[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [categoryError, setCategoryError] = useState<string | null>(null);
-  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [notifModalVisible, setNotifModalVisible] = useState(false);
 
-  // ✅ Read avatarUrl (not avatar)
-  const avatarUri = getAvatarUri(user?.avatarUrl);
+  const visibleSellers = useMemo<SellerProfile[]>(
+    () => sellers.filter((s) => isSellerVisible(s)),
+    [sellers]
+  );
 
-  useEffect(() => {
-    setAvatarFailed(false);
-  }, [user?.avatarUrl]);
-
-  const fetchData = async (showLoader = true) => {
+  const fetchPopularMarket = useCallback(async () => {
     try {
-      if (showLoader) setIsLoading(true);
+      const res = await apiClient.get<any>(ENDPOINTS.FOODS);
+      const list = toList(res, 'foods');
+      if (list.length === 0) return;
 
-      const [catResult, foodResult] = await Promise.allSettled([
-        apiClient.get<any>(ENDPOINTS.CATEGORIES),
-        apiClient.get<any>(ENDPOINTS.FOODS),
-      ]);
-
-      if (catResult.status === 'fulfilled') {
-        const list = toList(catResult.value, 'categories');
-        setCategories(list);
-        setCategoryError(null);
-      } else {
-        console.error(
-          '❌ Categories fetch error:',
-          (catResult.reason as any)?.message
-        );
-        setCategoryError('Could not load categories');
-      }
-
-      if (foodResult.status === 'fulfilled') {
-        const list = toList(foodResult.value, 'foods');
-        setFoods(list);
-      } else {
-        console.error(
-          '❌ Foods fetch error:',
-          (foodResult.reason as any)?.message
-        );
-        Alert.alert(
-          'Connection Error',
-          'Could not load foods. Please check your connection and try again.'
-        );
-      }
+      const activeList = sellers.filter((s) => isSellerVisible(s));
+      const mapped: Product[] = list.map((f: any, idx: number) => {
+        const assignedSeller =
+          activeList.find((s) => s.id === f.sellerId) ||
+          activeList[idx % Math.max(1, activeList.length)];
+        return {
+          id: String(f.id || f._id),
+          _id: String(f._id || f.id),
+          sellerId: assignedSeller?.id || 'seller-tewodros-lounge',
+          sellerName: f.sellerName || assignedSeller?.businessName || 'Tewodros Lounge',
+          sellerCampus: f.sellerCampus || assignedSeller?.campus || 'Tewodros',
+          name: f.name,
+          description: f.description,
+          price: Number(f.price || 0),
+          category: f.category?.name || f.category || 'Lunch',
+          imageUrl: getImageUri(f.imageUrl || f.image) || undefined,
+          inStock: f.isAvailable !== false && f.inStock !== false,
+          isNew: Boolean(f.isNew),
+          isPopular: Boolean(f.isPopular),
+          isMostSold: Boolean(f.isMostSold),
+          rating: Number(f.rating ?? 4.6),
+        };
+      });
+      setBackendProducts(mapped);
+    } catch {
+      // Fall back silently to active campus lounges/shops catalog
     } finally {
-      setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, [sellers]);
+
+  useEffect(() => {
+    fetchPopularMarket();
+  }, [fetchPopularMarket]);
 
   useFocusEffect(
     useCallback(() => {
-      fetchData(foods.length === 0);
-      refreshUser?.();
-    }, [])
+      fetchPopularMarket();
+      if (token) refreshUser?.();
+    }, [token, fetchPopularMarket])
   );
 
   const onRefresh = () => {
     setIsRefreshing(true);
-    fetchData(false);
-    refreshUser?.();
+    fetchPopularMarket();
+    if (token) refreshUser?.();
   };
 
-  const selectedCategoryName =
-    selectedCategory === 'all'
-      ? 'All'
-      : categories.find((c) => c.id === selectedCategory)?.name || '';
+  const campusStats = useMemo(() => {
+    const map: Record<string, { lounges: number; shops: number }> = {};
+    for (const c of UOG_CAMPUSES) {
+      map[c.id] = { lounges: 0, shops: 0 };
+    }
+    for (const s of visibleSellers) {
+      if (!map[s.campus]) continue;
+      if (isLoungeCategory(s.category)) map[s.campus].lounges += 1;
+      else if (isShopCategory(s.category)) map[s.campus].shops += 1;
+    }
+    return map;
+  }, [visibleSellers]);
 
-  const filteredFoods =
-    selectedCategory === 'all'
-      ? foods
-      : foods.filter((f) => {
-          if (f.categoryId) return f.categoryId === selectedCategory;
-          if (f.category)
-            return norm(f.category) === norm(selectedCategoryName);
-          return false;
-        });
+  const sellerById = useMemo(() => {
+    const map = new Map<string, SellerProfile>();
+    for (const s of visibleSellers) map.set(s.id, s);
+    return map;
+  }, [visibleSellers]);
 
-  const categoryChips = [
-    { id: 'all', name: 'All', icon: null },
-    ...categories,
-  ];
+  const query = searchQuery.trim().toLowerCase();
+  const isSearching = query.length > 0;
 
-  const renderCategory = ({ item }: { item: any }) => {
-    const key = item.id === 'all' ? 'all' : item.id;
-    const isSelected = key === selectedCategory;
-    return (
-      <TouchableOpacity
-        style={[
-          styles.categoryCard,
-          isSelected && styles.categoryCardSelected,
-        ]}
-        onPress={() => setSelectedCategory(key)}
-        activeOpacity={0.8}
-      >
-        <Text
-          style={[
-            styles.categoryText,
-            isSelected && styles.categoryTextSelected,
-          ]}
-        >
-          {item.name}
-        </Text>
-      </TouchableOpacity>
+  const filteredCampuses = useMemo<CampusCardMeta[]>(() => {
+    if (!query) return UOG_CAMPUSES;
+    return UOG_CAMPUSES.filter(
+      (c) =>
+        c.name.toLowerCase().includes(query) ||
+        c.label.toLowerCase().includes(query) ||
+        c.subtitle.toLowerCase().includes(query)
     );
+  }, [query]);
+
+  const matchingSellers = useMemo<SellerProfile[]>(() => {
+    if (!query) return [];
+    return visibleSellers.filter(
+      (s) =>
+        s.businessName.toLowerCase().includes(query) ||
+        s.category.toLowerCase().includes(query) ||
+        String(s.campus).toLowerCase().includes(query)
+    );
+  }, [visibleSellers, query]);
+
+  const allMarketProducts = useMemo<Product[]>(() => {
+    const campusItems = products.filter(
+      (p) => p.inStock && sellerById.has(p.sellerId)
+    );
+    const seen = new Set(campusItems.map((p) => p.id));
+    const extraBackend = backendProducts.filter(
+      (p) => p.inStock && sellerById.has(p.sellerId) && !seen.has(p.id)
+    );
+    return interleaveByVendor([...campusItems, ...extraBackend]);
+  }, [products, backendProducts, sellerById]);
+
+  const popularMarketProducts = useMemo<Product[]>(() => {
+    if (query) {
+      return allMarketProducts.filter(
+        (item) =>
+          item.name.toLowerCase().includes(query) ||
+          (item.sellerName || '').toLowerCase().includes(query) ||
+          String(item.sellerCampus || '').toLowerCase().includes(query) ||
+          item.category.toLowerCase().includes(query)
+      );
+    }
+
+    // Curated Popular Market: only New & Most Sold Food/Drinks, 1 signature item per lounge/shop
+    const seenVendors = new Set<string>();
+    return allMarketProducts.filter((item) => {
+      if (!sellerById.has(item.sellerId)) return false;
+      const isFoodOrDrink = POPULAR_MARKET_CATEGORIES.has(
+        item.category.trim().toLowerCase()
+      );
+      if (!isFoodOrDrink) return false;
+      if (!item.isNew && !item.isMostSold && !item.isPopular) return false;
+      if (seenVendors.has(item.sellerId)) return false;
+      seenVendors.add(item.sellerId);
+      return true;
+    });
+  }, [allMarketProducts, sellerById, query]);
+
+  const getCartQty = (productId: string) =>
+    cart.find((c) => c.foodId === productId)?.quantity || 0;
+
+  const handleOpenCampus = async (item: CampusCardMeta) => {
+    await setCampus(item.id);
+    navigation.navigate('CampusDetail', { campus: item.id });
   };
 
-  // ✅ Navigate to tab via CustomerTabs, not directly
-  const goToTab = (screen: 'Cart' | 'Profile' | 'Search') => {
-    navigation.navigate('CustomerTabs', { screen });
-  };
-
-  const renderFood = (item: any) => {
-    // ✅ Read imageUrl from backend (fall back to image for legacy)
-    const imageUri = item.imageUrl || item.image || '';
-    const hasImage = typeof imageUri === 'string' && imageUri.trim().length > 0;
+  const renderCampusCard = ({ item }: { item: CampusCardMeta }) => {
+    const counts = campusStats[item.id] || { lounges: 0, shops: 0 };
 
     return (
       <TouchableOpacity
-        style={styles.foodCard}
-        onPress={() => navigation.navigate('FoodDetail', { food: item })}
+        style={styles.campusCard}
         activeOpacity={0.9}
+        onPress={() => handleOpenCampus(item)}
       >
-        {hasImage ? (
-          <Image source={{ uri: imageUri }} style={styles.foodImage} />
-        ) : (
-          <View style={[styles.foodImage, styles.foodImagePlaceholder]}>
-            <Ionicons
-              name="fast-food-outline"
-              size={32}
-              color={COLORS.gray}
-            />
+        <View style={styles.campusImgWrap}>
+          <Image source={{ uri: item.imageUrl }} style={styles.campusImage} />
+          <View style={styles.campusBadge}>
+            <Text style={styles.campusBadgeText}>• Active</Text>
           </View>
-        )}
+        </View>
 
-        {item.isPopular && (
-          <View style={styles.popularBadge}>
-            <Text style={styles.popularText}>Popular</Text>
-          </View>
-        )}
-        <View style={styles.foodInfo}>
-          <Text style={styles.foodName} numberOfLines={1}>
-            {item.name}
+        <View style={styles.campusBody}>
+          <Text style={styles.campusName} numberOfLines={1}>
+            {item.label}
           </Text>
-          <View style={styles.foodBottom}>
-            <Text style={styles.foodPrice}>{formatPrice(item.price)}</Text>
-            <View style={styles.ratingBadge}>
-              <Ionicons name="star" size={12} color={COLORS.secondary} />
-              <Text style={styles.ratingText}>
-                {Number(item.rating ?? 4.5).toFixed(1)}
-              </Text>
-            </View>
+          <Text style={styles.campusSub} numberOfLines={1}>
+            {item.subtitle}
+          </Text>
+
+          <View style={styles.campusFooter}>
+            <Text style={styles.countsText} numberOfLines={1}>
+              {counts.lounges} Lounges • {counts.shops} Shops
+            </Text>
           </View>
         </View>
       </TouchableOpacity>
     );
   };
 
-  if (isLoading) {
-    return (
-      <SafeAreaView style={[styles.container, styles.center]} edges={['top']}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.loadingText}>Loading delicious food...</Text>
-      </SafeAreaView>
-    );
-  }
+  const displayName = user?.name || 'UoG Campus Delivery';
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 28 }}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={onRefresh}
-            colors={[COLORS.primary]}
-            tintColor={COLORS.primary}
+            colors={[UOG_THEME.green]}
+            tintColor={UOG_THEME.green}
           />
         }
       >
-        {/* HEADER */}
+        {/* ─── Top Header: Only Logo, Name, and Notification ─── */}
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.greeting}>
-              Hello, {user?.name || 'User'}
+          <View style={styles.brandRow}>
+            <Image
+              source={require('../public/logo.jpeg')}
+              style={styles.logoImage}
+              resizeMode="cover"
+            />
+            <Text style={styles.headerName} numberOfLines={1}>
+              {displayName}
             </Text>
-            <View style={styles.locationRow}>
-              <Ionicons
-                name="location"
-                size={16}
-                color={COLORS.primary}
-              />
-              <Text style={styles.location}>Addis Ababa, Ethiopia</Text>
-            </View>
           </View>
 
-          <View style={styles.headerIcons}>
-            {/* 🛒 CART — navigate via CustomerTabs */}
-            <TouchableOpacity
-              style={styles.cartBtn}
-              onPress={() => goToTab('Cart')}
-            >
-              <Ionicons
-                name="cart-outline"
-                size={24}
-                color={COLORS.dark}
-              />
-              {cart?.length > 0 && (
-                <View style={styles.cartBadge}>
-                  <Text style={styles.cartBadgeText}>
-                    {cart.length > 99 ? '99+' : cart.length}
-                  </Text>
-                </View>
-              )}
-            </TouchableOpacity>
-
-            {/* 👤 PROFILE — navigate via CustomerTabs */}
-            <TouchableOpacity
-              style={styles.profileBtn}
-              onPress={() => goToTab('Profile')}
-            >
-              {avatarUri && !avatarFailed ? (
-                <Image
-                  source={{ uri: avatarUri }}
-                  style={styles.profileImage}
-                  onError={() => setAvatarFailed(true)}
-                />
-              ) : (
-                <Ionicons
-                  name="person"
-                  size={22}
-                  color={COLORS.primary}
-                />
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* 🔍 SEARCH BAR */}
-        <TouchableOpacity
-          style={styles.searchBar}
-          onPress={() => goToTab('Search')}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="search" size={20} color={COLORS.gray} />
-          <Text style={styles.searchPlaceholder}>Search for food...</Text>
-        </TouchableOpacity>
-
-        {/* BANNER */}
-        <View style={styles.banner}>
-          <View style={styles.bannerContent}>
-            <Text style={styles.bannerTitle}>30% OFF</Text>
-            <Text style={styles.bannerSubtitle}>
-              On your first order
-            </Text>
-            <TouchableOpacity
-              style={styles.bannerBtn}
-              onPress={() => goToTab('Search')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.bannerBtnText}>Order Now</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* CATEGORIES */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Categories</Text>
-        </View>
-
-        {categoryError ? (
           <TouchableOpacity
-            onPress={() => fetchData(false)}
-            style={styles.errorBox}
+            style={styles.bellBtn}
+            onPress={() => setNotifModalVisible(true)}
+            activeOpacity={0.8}
           >
-            <Ionicons name="refresh" size={16} color={COLORS.primary} />
-            <Text style={styles.errorText}>
-              {categoryError} — tap to retry
-            </Text>
+            <Ionicons name="notifications-outline" size={21} color={UOG_THEME.textDark} />
+            <View style={styles.bellDot} />
           </TouchableOpacity>
-        ) : (
+        </View>
+
+        {/* ─── 3 Campuses Horizontal Scroll Grid ─── */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>UoG Campuses</Text>
+          <Text style={styles.sectionCount}>Tap a campus to explore</Text>
+        </View>
+
+        {filteredCampuses.length > 0 ? (
           <FlatList
-            data={categoryChips}
-            renderItem={renderCategory}
-            keyExtractor={(item) => String(item.id)}
+            data={filteredCampuses}
+            keyExtractor={(item) => item.id}
+            renderItem={renderCampusCard}
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoriesList}
+            contentContainerStyle={styles.horizontalList}
           />
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>No matching campuses found.</Text>
+          </View>
         )}
 
-        {/* FOODS GRID */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            {selectedCategory === 'all'
-              ? 'Popular Foods'
-              : selectedCategoryName}
-          </Text>
-        </View>
-        <View style={styles.foodsGrid}>
-          {filteredFoods.length > 0 ? (
-            filteredFoods.map((item) => (
-              <View key={item.id} style={styles.foodGridItem}>
-                {renderFood(item)}
-              </View>
-            ))
-          ) : (
-            <Text
-              style={[
-                styles.emptyText,
-                { width: '100%', textAlign: 'center' },
-              ]}
-            >
-              No foods available in this category
-            </Text>
+        {/* ─── Middle Search Bar ─── */}
+        <View style={styles.searchWrap}>
+          <Ionicons name="search" size={19} color={UOG_THEME.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search lounges, shops, or items..."
+            placeholderTextColor={UOG_THEME.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={18} color={UOG_THEME.textMuted} />
+            </TouchableOpacity>
           )}
         </View>
 
-        <View style={{ height: SIZES.xl }} />
+        {/* ─── Matching Lounges & Shops (shown when searching) ─── */}
+        {isSearching && matchingSellers.length > 0 && (
+          <React.Fragment>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Matching Lounges & Shops</Text>
+              <Text style={styles.sectionCount}>{matchingSellers.length} found</Text>
+            </View>
+            <FlatList
+              data={matchingSellers}
+              keyExtractor={(item) => item.id}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.horizontalList}
+              renderItem={({ item }) => (
+                <SellerCard
+                  item={item}
+                  onPress={() =>
+                    navigation.navigate('LoungeDetail', {
+                      seller: item,
+                      sellerId: item.id,
+                    })
+                  }
+                />
+              )}
+            />
+          </React.Fragment>
+        )}
+
+        {/* ─── Popular Market within Home ─── */}
+        <View style={styles.sectionHeader}>
+          <View style={styles.popularTitleRow}>
+            <Ionicons name="flame" size={19} color={UOG_THEME.amber} />
+            <Text style={styles.sectionTitle}>
+              {isSearching ? 'Matching Market Items' : 'Popular Market'}
+            </Text>
+          </View>
+          <Text style={styles.sectionCount}>
+            {popularMarketProducts.length} items
+          </Text>
+        </View>
+
+        <View style={styles.grid}>
+          {popularMarketProducts.length > 0 ? (
+            popularMarketProducts.map((item) => (
+              <View key={item.id} style={styles.gridCell}>
+                <ProductGridCard
+                  item={item}
+                  cartQty={getCartQty(item.id)}
+                  onPress={() =>
+                    navigation.navigate('FoodDetail', {
+                      food: {
+                        ...item,
+                        _id: item.id,
+                        imageUrl: item.imageUrl || item.image,
+                      },
+                    })
+                  }
+                  onAddToCart={() =>
+                    addToCart({
+                      foodId: item.id,
+                      name: item.name,
+                      price: item.price,
+                      imageUrl: item.imageUrl || item.image,
+                    })
+                  }
+                />
+              </View>
+            ))
+          ) : (
+            <View style={[styles.emptyCard, { width: '100%' }]}>
+              <Text style={styles.emptyText}>No popular market items match your filter.</Text>
+            </View>
+          )}
+        </View>
       </ScrollView>
+
+      {/* ─── Notifications Modal ─── */}
+      <Modal
+        visible={notifModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNotifModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.notifCard}>
+            <View style={styles.notifHeader}>
+              <Text style={styles.notifTitle}>Campus Updates</Text>
+              <TouchableOpacity onPress={() => setNotifModalVisible(false)}>
+                <Ionicons name="close" size={22} color={UOG_THEME.textDark} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.notifItem}>
+              <Ionicons name="checkmark-circle" size={20} color={UOG_THEME.green} />
+              <Text style={styles.notifText}>
+                {visibleSellers.length} verified lounges & shops are active across Tewodros, Maraki, and Atse Fasil campuses.
+              </Text>
+            </View>
+            <View style={styles.notifItem}>
+              <Ionicons name="cart" size={20} color={UOG_THEME.amber} />
+              <Text style={styles.notifText}>
+                Tap the cart icon on any item to add it straight to your cart, or tap a campus to browse its lounges and shops.
+              </Text>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.white },
-  center: { justifyContent: 'center', alignItems: 'center' },
-  loadingText: { ...FONTS.body, color: COLORS.gray, marginTop: SIZES.md },
-  emptyText: { ...FONTS.small, color: COLORS.gray, padding: SIZES.md },
-
+  safe: { flex: 1, backgroundColor: UOG_THEME.background },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: SIZES.md,
-    paddingTop: SIZES.md,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 6,
+    gap: 10,
   },
-  greeting: { ...FONTS.h3 },
-  locationRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
-  location: { ...FONTS.small, marginLeft: 4, color: COLORS.gray },
-
-  headerIcons: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  cartBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.lightGray,
+  brandRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  logoImage: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+  },
+  headerName: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '800',
+    color: UOG_THEME.textDark,
+  },
+  bellBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
   },
-  cartBadge: {
+  bellDot: {
     position: 'absolute',
-    top: -2,
-    right: -2,
-    backgroundColor: COLORS.primary,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cartBadgeText: { color: COLORS.white, fontSize: 10, fontWeight: 'bold' },
-
-  profileBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.lightGray,
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-  },
-  profileImage: { width: 44, height: 44, borderRadius: 22 },
-
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.lightGray,
-    marginHorizontal: SIZES.md,
-    marginTop: SIZES.md,
-    borderRadius: SIZES.radius,
-    paddingHorizontal: SIZES.md,
-    height: 50,
-  },
-  searchPlaceholder: {
-    ...FONTS.body,
-    color: COLORS.gray,
-    marginLeft: SIZES.sm,
-  },
-
-  banner: {
-    margin: SIZES.md,
-    backgroundColor: COLORS.primary,
-    borderRadius: SIZES.radiusLg,
-    padding: SIZES.lg,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  bannerContent: { flex: 1 },
-  bannerTitle: { fontSize: 28, fontWeight: '700', color: COLORS.white },
-  bannerSubtitle: {
-    ...FONTS.body,
-    color: COLORS.white,
-    opacity: 0.9,
-    marginTop: 4,
-  },
-  bannerBtn: {
-    backgroundColor: COLORS.white,
-    paddingHorizontal: SIZES.md,
-    paddingVertical: SIZES.sm,
-    borderRadius: SIZES.radius,
-    alignSelf: 'flex-start',
-    marginTop: SIZES.sm,
-  },
-  bannerBtnText: {
-    ...FONTS.small,
-    color: COLORS.primary,
-    fontWeight: '700',
+    top: 10,
+    right: 11,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: UOG_THEME.amber,
   },
 
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: SIZES.md,
-    marginTop: SIZES.lg,
-    marginBottom: SIZES.sm,
+    paddingHorizontal: 16,
+    marginTop: 14,
+    marginBottom: 8,
   },
-  sectionTitle: { ...FONTS.h3 },
+  popularTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  sectionTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark },
+  sectionCount: { fontSize: 12, fontWeight: '600', color: UOG_THEME.textMuted },
 
-  categoriesList: {
-    paddingHorizontal: SIZES.md,
-    paddingVertical: SIZES.sm,
-  },
-  categoryCard: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: SIZES.md,
-    paddingVertical: SIZES.sm,
-    backgroundColor: COLORS.lightGray,
-    borderRadius: SIZES.radius,
-    marginRight: SIZES.sm,
-    minWidth: 90,
-  },
-  categoryCardSelected: { backgroundColor: COLORS.primary },
-  categoryText: {
-    ...FONTS.small,
-    color: COLORS.dark,
-    fontWeight: '600',
-  },
-  categoryTextSelected: { color: COLORS.white, fontWeight: '600' },
-
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: SIZES.md,
-    padding: SIZES.sm,
-    backgroundColor: COLORS.lightGray,
-    borderRadius: SIZES.radius,
-  },
-  errorText: {
-    ...FONTS.small,
-    color: COLORS.primary,
-    marginLeft: 6,
-    fontWeight: '600',
-  },
-
-  foodsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: SIZES.sm,
-  },
-  foodGridItem: { width: '50%', padding: SIZES.sm },
-  foodCard: {
-    backgroundColor: COLORS.white,
-    borderRadius: SIZES.radius,
+  horizontalList: { paddingHorizontal: 16, gap: 12 },
+  campusCard: {
+    width: 210,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     overflow: 'hidden',
-    elevation: 2,
     shadowColor: '#000',
     shadowOpacity: 0.06,
-    shadowRadius: 4,
+    shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+    marginBottom: 4,
   },
-  foodImage: { width: '100%', height: 120 },
-  foodImagePlaceholder: {
-    backgroundColor: COLORS.lightGray,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  popularBadge: {
+  campusImgWrap: { position: 'relative' },
+  campusImage: { width: '100%', height: 110 },
+  campusBadge: {
     position: 'absolute',
     top: 8,
     left: 8,
-    backgroundColor: COLORS.primary,
+    backgroundColor: UOG_THEME.openBg,
     paddingHorizontal: 8,
     paddingVertical: 3,
+    borderRadius: 999,
+  },
+  campusBadgeText: { fontSize: 10, fontWeight: '700', color: UOG_THEME.openText },
+  campusBody: { padding: 12 },
+  campusName: { fontSize: 15, fontWeight: '800', color: UOG_THEME.textDark },
+  campusSub: { fontSize: 11, color: UOG_THEME.textMuted, marginTop: 2 },
+  campusFooter: {
+    marginTop: 10,
+    alignSelf: 'flex-start',
+    backgroundColor: UOG_THEME.greenLight,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 8,
   },
-  popularText: { fontSize: 10, color: COLORS.white, fontWeight: '600' },
-  foodInfo: { padding: SIZES.sm },
-  foodName: { ...FONTS.body, fontWeight: '600', marginBottom: 4 },
-  foodBottom: {
+  countsText: { fontSize: 11, fontWeight: '700', color: UOG_THEME.green },
+
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    width: '92%',
+    maxWidth: 520,
+    backgroundColor: '#FFFFFF',
+    marginTop: 14,
+    marginBottom: 2,
+    paddingHorizontal: 14,
+    height: 48,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+    gap: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  searchInput: { flex: 1, fontSize: 14, color: UOG_THEME.textDark },
+
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 10,
+  },
+  gridCell: { width: '50%', padding: 6 },
+  emptyCard: {
+    marginHorizontal: 16,
+    padding: 20,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    alignItems: 'center',
+  },
+  emptyText: { fontSize: 13, color: UOG_THEME.textMuted },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  notifCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 18,
+    gap: 12,
+  },
+  notifHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  foodPrice: {
-    ...FONTS.body,
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
-  ratingBadge: { flexDirection: 'row', alignItems: 'center' },
-  ratingText: { ...FONTS.small, marginLeft: 2, color: COLORS.gray },
+  notifTitle: { fontSize: 17, fontWeight: '700', color: UOG_THEME.textDark },
+  notifItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  notifText: { flex: 1, fontSize: 13, color: UOG_THEME.textDark, lineHeight: 19 },
 });
 
 export default HomeScreen;

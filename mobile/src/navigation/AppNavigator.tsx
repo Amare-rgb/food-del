@@ -7,14 +7,17 @@ import { View, ActivityIndicator, StyleSheet, Text } from 'react-native';
 
 import { useApp } from '../context/AppContext';
 import { COLORS, FONTS, SIZES } from '../utils/theme';
+import type { SellerProfile, UoGCampus } from '../types/types';
 
 // ─── Auth screens ───
 import OnboardingScreen from '../screens/OnboardingScreen';
 import LoginScreen from '../screens/LoginScreen';
 
-// ─── Customer screens ───
+// ─── Customer & Guest screens ───
 import HomeScreen from '../screens/HomeScreen';
 import SearchScreen from '../screens/SearchScreen';
+import CampusDetailScreen from '../screens/CampusDetailScreen';
+import LoungeDetailScreen from '../screens/LoungeDetailScreen';
 import FoodDetailScreen from '../screens/FoodDetailScreen';
 import CartScreen from '../screens/CartScreen';
 import CheckoutScreen from '../screens/CheckoutScreen';
@@ -24,35 +27,54 @@ import OrdersScreen from '../screens/OrdersScreen';
 import FavoritesScreen from '../screens/FavoritesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import EditProfileScreen from '../screens/EditProfileScreen';
+import SellerRegisterScreen from '../screens/seller/SellerRegisterScreen';
 
-// ─── Drawers ───
+// ─── Role Navigators ───
 import AdminDrawerNavigator from './AdminDrawerNavigator';
+import SellerTabNavigator from './SellerTabNavigator';
+import RiderTabNavigator from './RiderTabNavigator';
+
+const UOG_GREEN = '#1B5E20';
 
 // ═══════════════════════════════════════════
 // Types
 // ═══════════════════════════════════════════
-export type RootStackParamList = {
-  Onboarding: undefined;
-  Login: undefined;
-  CustomerTabs: undefined;
-  AdminDrawer: undefined;
-  CourierDrawer: undefined;
+export type CustomerSubStackParamList = {
+  CampusDetail: { campus: UoGCampus | string };
+  LoungeDetail: { seller?: SellerProfile; sellerId?: string; loungeId?: string };
   FoodDetail: { food?: any; foodId?: string };
+  Favorites: undefined;
+  EditProfile: undefined;
+  SellerRegister: undefined;
+};
+
+export type RootStackParamList = CustomerSubStackParamList & {
+  CustomerTabs:
+    | { screen?: keyof CustomerTabParamList; params?: Record<string, any> }
+    | undefined;
+  Onboarding: undefined;
+  Login:
+    | { prefillEmail?: string; notice?: string; registeredSeller?: boolean }
+    | undefined;
+  AdminDrawer: undefined;
+  SellerTabs: undefined;
+  RiderTabs: undefined;
+  CourierDrawer: undefined;
   Checkout:
     | { total?: number; delivery?: number; vat?: number; itemCount?: number }
     | undefined;
   ChapaPayment: { orderId: string; total: number };
   // ✅ OrderSuccess now accepts the full Chapa payload
-  OrderSuccess: { 
-    orderId?: string; 
-    total?: number; 
-    method?: string; 
-    txRef?: string; 
-    paidAt?: string 
-  } | undefined;
-  Favorites: undefined;
+  OrderSuccess:
+    | {
+        orderId?: string;
+        total?: number;
+        method?: string;
+        txRef?: string;
+        paidAt?: string;
+      }
+    | undefined;
   CartModal: undefined;
-  EditProfile: undefined;
 };
 
 export type CustomerTabParamList = {
@@ -67,7 +89,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<CustomerTabParamList>();
 
 // ═══════════════════════════════════════════
-// CUSTOMER BOTTOM TABS
+// CUSTOMER & GUEST BOTTOM TABS
 // ═══════════════════════════════════════════
 const CustomerTabs: React.FC = () => {
   const { cartCount } = useApp();
@@ -76,14 +98,15 @@ const CustomerTabs: React.FC = () => {
     <Tab.Navigator
       screenOptions={({ route }) => ({
         headerShown: false,
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.gray,
+        tabBarActiveTintColor: UOG_GREEN,
+        tabBarInactiveTintColor: '#6B7280',
         tabBarStyle: {
           height: 65,
           paddingBottom: 10,
           paddingTop: 8,
+          backgroundColor: COLORS.white,
           borderTopWidth: 1,
-          borderTopColor: COLORS.border,
+          borderTopColor: '#E5E7EB',
         },
         tabBarIcon: ({ color, size }) => {
           let iconName: keyof typeof Ionicons.glyphMap = 'home';
@@ -96,12 +119,12 @@ const CustomerTabs: React.FC = () => {
         },
         tabBarBadge:
           route.name === 'Cart' && cartCount > 0 ? cartCount : undefined,
-        tabBarBadgeStyle: { backgroundColor: COLORS.primary },
+        tabBarBadgeStyle: { backgroundColor: UOG_GREEN },
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Search" component={SearchScreen} />
       <Tab.Screen name="Cart" component={CartScreen} />
+      <Tab.Screen name="Search" component={SearchScreen} />
       <Tab.Screen name="Orders" component={OrdersScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
@@ -113,65 +136,55 @@ const CustomerTabs: React.FC = () => {
 // ═══════════════════════════════════════════
 const LoadingScreen: React.FC = () => (
   <View style={styles.loadingContainer}>
-    <ActivityIndicator size="large" color={COLORS.primary} />
+    <ActivityIndicator size="large" color={UOG_GREEN} />
     <Text style={styles.loadingText}>Loading...</Text>
   </View>
 );
 
 // ═══════════════════════════════════════════
-// ROOT NAVIGATOR
+// ROOT NAVIGATOR (Guest-first + Role Routing)
 // ═══════════════════════════════════════════
 const AppNavigator: React.FC = () => {
-  const { user, loading } = useApp();
+  const { user, loading, isCustomerView } = useApp();
 
   if (loading) return <LoadingScreen />;
 
-  const role = (user?.role || '').toLowerCase();
-
-  let CourierNavigator: React.ComponentType<any> | null = null;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    CourierNavigator = require('./CourierDrawerNavigator').default;
-  } catch {
-    CourierNavigator = null;
-  }
+  const role = (user?.role || '').toUpperCase();
 
   return (
     <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {!user ? (
-          <React.Fragment>
+      {role === 'ADMIN' ? (
+        <AdminDrawerNavigator />
+      ) : role === 'SELLER' && !isCustomerView ? (
+        <SellerTabNavigator />
+      ) : role === 'RIDER' || role === 'COURIER' ? (
+        <RiderTabNavigator />
+      ) : (
+        <Stack.Navigator
+          initialRouteName="CustomerTabs"
+          screenOptions={{ headerShown: false }}
+        >
+          <Stack.Screen name="CustomerTabs" component={CustomerTabs} />
+          <Stack.Screen name="CampusDetail" component={CampusDetailScreen} />
+          <Stack.Screen name="LoungeDetail" component={LoungeDetailScreen} />
+          <Stack.Screen name="SellerRegister" component={SellerRegisterScreen} />
+          <Stack.Screen name="FoodDetail" component={FoodDetailScreen} />
+          <Stack.Screen name="Checkout" component={CheckoutScreen} />
+          <Stack.Screen name="ChapaPayment" component={ChapaPaymentScreen} />
+          <Stack.Screen name="OrderSuccess" component={OrderSuccessScreen} />
+          <Stack.Screen name="Favorites" component={FavoritesScreen} />
+          <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+          <Stack.Screen
+            name="CartModal"
+            component={CartScreen}
+            options={{ presentation: 'modal' }}
+          />
+          <Stack.Screen name="Login" component={LoginScreen} />
+          {!user && (
             <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-            <Stack.Screen name="Login" component={LoginScreen} />
-          </React.Fragment>
-        ) : role === 'admin' ? (
-          <React.Fragment>
-            <Stack.Screen name="AdminDrawer" component={AdminDrawerNavigator} />
-          </React.Fragment>
-        ) : role === 'courier' && CourierNavigator ? (
-          <React.Fragment>
-            <Stack.Screen name="CourierDrawer" component={CourierNavigator} />
-          </React.Fragment>
-        ) : (
-          <React.Fragment>
-            <Stack.Screen name="CustomerTabs" component={CustomerTabs} />
-            <Stack.Screen name="FoodDetail" component={FoodDetailScreen} />
-            <Stack.Screen name="Checkout" component={CheckoutScreen} />
-            <Stack.Screen name="ChapaPayment" component={ChapaPaymentScreen} />
-            
-            {/* ✅ Using OrderSuccess for both Cash and Chapa payments */}
-            <Stack.Screen name="OrderSuccess" component={OrderSuccessScreen} />
-            
-            <Stack.Screen name="Favorites" component={FavoritesScreen} />
-            <Stack.Screen name="EditProfile" component={EditProfileScreen} />
-            <Stack.Screen
-              name="CartModal"
-              component={CartScreen}
-              options={{ presentation: 'modal' }}
-            />
-          </React.Fragment>
-        )}
-      </Stack.Navigator>
+          )}
+        </Stack.Navigator>
+      )}
     </NavigationContainer>
   );
 };

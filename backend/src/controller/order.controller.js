@@ -178,10 +178,10 @@ exports.create = async (req, res) => {
 exports.listMine = async (req, res) => {
   try {
     const role = (req.user.role || "").toLowerCase();
-    const where =
-      role === "courier"
-        ? { courierId: req.user.id }
-        : { customerId: req.user.id };
+    const isDelivery = role === "courier" || role === "rider";
+    const where = isDelivery
+      ? { courierId: req.user.id }
+      : { customerId: req.user.id };
 
     const orders = await prisma.order.findMany({
       where,
@@ -335,8 +335,9 @@ exports.getById = async (req, res) => {
 // ACCEPT
 // ═══════════════════════════════════════════
 exports.accept = async (req, res) => {
-  if ((req.user.role || "").toLowerCase() !== "courier") {
-    return res.status(403).json({ error: "Couriers only" });
+  const role = (req.user.role || "").toLowerCase();
+  if (role !== "courier" && role !== "rider") {
+    return res.status(403).json({ error: "Couriers/riders only" });
   }
   try {
     const existing = await prisma.order.findUnique({
@@ -373,8 +374,9 @@ exports.accept = async (req, res) => {
 // ═══════════════════════════════════════════
 exports.updateStatus = async (req, res) => {
   const role = (req.user.role || "").toLowerCase();
-  if (role !== "admin" && role !== "courier") {
-    return res.status(403).json({ error: "Admin or courier only" });
+  const isDelivery = role === "courier" || role === "rider";
+  if (role !== "admin" && !isDelivery) {
+    return res.status(403).json({ error: "Admin, courier, or rider only" });
   }
 
   const parsed = statusSchema.safeParse(req.body);
@@ -393,7 +395,7 @@ exports.updateStatus = async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Not found" });
 
-    if (role === "courier") {
+    if (isDelivery) {
       if (existing.courierId !== req.user.id) {
         return res.status(403).json({ error: "Not assigned to this order" });
       }
