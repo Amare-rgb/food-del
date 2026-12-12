@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { formatPrice } from '../utils/format';
+import PriceText from './PriceText';
 import { UOG_THEME } from '../data/campusData';
 import type { SellerProfile } from '../types/types';
 
@@ -53,9 +53,7 @@ const SellerCard: React.FC<Props> = ({ item, onPress }) => (
           <Ionicons name="star" size={13} color={UOG_THEME.amber} />
           <Text style={styles.ratingVal}>{(item.rating ?? 4.7).toFixed(1)}</Text>
         </View>
-        <Text style={styles.feeText}>
-          Fee: {formatPrice(item.deliveryFee ?? 15)}
-        </Text>
+        <PriceText amount={item.deliveryFee ?? 15} prefix="Fee: " style={styles.feeText} />
       </View>
     </View>
   </TouchableOpacity>

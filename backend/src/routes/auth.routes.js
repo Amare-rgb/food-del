@@ -9,6 +9,7 @@ const { upload } = require("../middleware/upload");
 // ═══════════════════════════════════════════
 router.post("/signup", authController.signup);
 router.post("/register", authController.signup); // Alias
+router.post("/register-seller", authController.registerSeller);
 router.post("/login", authController.login);
 
 // ═══════════════════════════════════════════

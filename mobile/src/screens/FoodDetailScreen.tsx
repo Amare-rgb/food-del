@@ -12,7 +12,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
-import { formatPrice } from '../utils/format';
+import PriceText from '../components/PriceText';
+import CustomerBottomBar from '../components/CustomerBottomBar';
 
 type Food = {
   id?: string;
@@ -23,13 +24,18 @@ type Food = {
   imageUrl?: string;
   rating?: number;
   category?: string;
+  sellerName?: string;
+  sellerCampus?: string;
+  isNew?: boolean;
+  isMostSold?: boolean;
+  isPopular?: boolean;
 };
 
 const FoodDetailScreen = ({ route, navigation }: any) => {
   const food: Food = route.params.food;
   const foodId: string = food._id || food.id || '';
 
-  const { addToCart, favorites, toggleFavorite, cartCount } = useApp();
+  const { addToCart, favorites, toggleFavorite } = useApp();
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
 
@@ -103,17 +109,6 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
               color={isFavorite ? COLORS.danger : COLORS.white}
             />
           </TouchableOpacity>
-
-          <TouchableOpacity style={styles.cartBtn} onPress={goToCart}>
-            <Ionicons name="cart" size={22} color={COLORS.white} />
-            {cartCount > 0 && (
-              <View style={styles.cartBadge}>
-                <Text style={styles.cartBadgeText}>
-                  {cartCount > 99 ? '99+' : cartCount}
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
         </View>
 
         <View style={styles.content}>
@@ -122,9 +117,7 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
               {food.name}
             </Text>
             <View style={styles.priceChip}>
-              <Text style={styles.priceChipText}>
-                {formatPrice(food.price)}
-              </Text>
+              <PriceText amount={food.price} style={styles.priceChipText} />
             </View>
           </View>
 
@@ -139,7 +132,26 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
                 <Text style={styles.category}>{food.category}</Text>
               </>
             )}
+            {food.isNew ? (
+              <View style={styles.highlightChip}>
+                <Text style={styles.highlightChipText}>+ New</Text>
+              </View>
+            ) : food.isMostSold ? (
+              <View style={styles.highlightChip}>
+                <Text style={styles.highlightChipText}>Most Sold</Text>
+              </View>
+            ) : null}
           </View>
+
+          {!!food.sellerName && (
+            <View style={styles.sellerPill}>
+              <Ionicons name="storefront-outline" size={15} color={COLORS.primary} />
+              <Text style={styles.sellerPillText}>
+                {food.sellerName}
+                {food.sellerCampus ? ` • ${food.sellerCampus} Campus` : ''}
+              </Text>
+            </View>
+          )}
 
           <Text style={styles.sectionTitle}>Description</Text>
           <Text style={styles.description}>
@@ -148,9 +160,11 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
 
           <View style={styles.unitPriceRow}>
             <Ionicons name="pricetag-outline" size={16} color={COLORS.gray} />
-            <Text style={styles.unitPriceText}>
-              Unit price: {formatPrice(food.price)}
-            </Text>
+            <PriceText
+              amount={food.price}
+              prefix="Unit price: "
+              style={styles.unitPriceText}
+            />
           </View>
 
           <View style={styles.quantityRow}>
@@ -182,7 +196,7 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
         <View style={styles.footer}>
           <View style={styles.totalWrap}>
             <Text style={styles.totalLabel}>Total Price</Text>
-            <Text style={styles.totalPrice}>{formatPrice(lineTotal)}</Text>
+            <PriceText amount={lineTotal} style={styles.totalPrice} />
           </View>
           <TouchableOpacity
             style={[styles.addBtn, adding && { opacity: 0.6 }]}
@@ -197,6 +211,7 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
         </View>
 
       </ScrollView>
+      <CustomerBottomBar activeTab="Home" />
     </SafeAreaView>
   );
 };
@@ -236,30 +251,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  cartBtn: {
-    position: 'absolute',
-    bottom: SIZES.md,
-    right: SIZES.md,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: COLORS.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  cartBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: COLORS.danger,
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-  },
-  cartBadgeText: { color: COLORS.white, fontSize: 11, fontWeight: '700' },
   
   content: { padding: SIZES.md },
 
@@ -292,6 +283,34 @@ const styles = StyleSheet.create({
   ratingText: { ...FONTS.body, color: COLORS.dark, marginLeft: 4 },
   metaDot: { color: COLORS.gray, marginHorizontal: 8 },
   category: { ...FONTS.body, color: COLORS.gray },
+  highlightChip: {
+    marginLeft: 10,
+    backgroundColor: COLORS.secondary + '20',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  highlightChipText: {
+    ...FONTS.small,
+    color: COLORS.primary,
+    fontWeight: '700',
+  },
+  sellerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: COLORS.primary + '12',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    marginBottom: SIZES.sm,
+  },
+  sellerPillText: {
+    ...FONTS.small,
+    color: COLORS.primary,
+    fontWeight: '700',
+  },
 
   sectionTitle: {
     ...FONTS.h4,

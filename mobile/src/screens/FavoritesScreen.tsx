@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useApp, CartItem } from '../context/AppContext';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
 import { formatPrice } from '../utils/format';
+import CustomerBottomBar from '../components/CustomerBottomBar';
 
 const FavoritesScreen = ({ navigation }: any) => {
   const { favorites, toggleFavorite, addToCart } = useApp();
@@ -125,6 +126,7 @@ const FavoritesScreen = ({ navigation }: any) => {
           showsVerticalScrollIndicator={false}
         />
       )}
+      <CustomerBottomBar activeTab="Profile" />
     </SafeAreaView>
   );
 };

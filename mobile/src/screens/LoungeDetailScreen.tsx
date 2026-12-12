@@ -6,19 +6,21 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../context/AppContext';
-import { formatPrice } from '../utils/format';
-import { CAMPUS_CATEGORY_CHIPS, UOG_THEME } from '../data/campusData';
+import PriceText from '../components/PriceText';
+import CustomerBottomBar from '../components/CustomerBottomBar';
+import { UOG_THEME } from '../data/campusData';
 import type { Product, SellerProfile } from '../types/types';
 
 const LoungeDetailScreen = ({ route, navigation }: any) => {
-  const { cart, cartCount, cartTotal, addToCart, updateQuantity, sellers, products } =
+  const { cart, addToCart, updateQuantity, sellers, products } =
     useApp();
-  const [selectedCategory, setSelectedCategory] = useState<string>('All Items');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const seller: SellerProfile = useMemo(() => {
     const lookupId =
@@ -36,23 +38,17 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
     return products.filter((p) => p.sellerId === seller.id);
   }, [products, seller.id]);
 
-  const categoryTabs = useMemo<string[]>(() => {
-    const sellerCats = Array.from(new Set(sellerProducts.map((p) => p.category)));
-    const combined = Array.from(
-      new Set<string>([...CAMPUS_CATEGORY_CHIPS, ...sellerCats])
-    );
-    return combined;
-  }, [sellerProducts]);
-
   const visibleProducts = useMemo<Product[]>(() => {
-    if (selectedCategory === 'All Items') return sellerProducts;
-    if (selectedCategory === '+ Newly Added') {
-      return sellerProducts.filter((p) => p.isNew);
-    }
-    return sellerProducts.filter(
-      (p) => p.category.toLowerCase() === selectedCategory.toLowerCase()
-    );
-  }, [sellerProducts, selectedCategory]);
+    const q = searchQuery.trim().toLowerCase();
+    return sellerProducts.filter((p) => {
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+      );
+    });
+  }, [sellerProducts, searchQuery]);
 
   const getQty = (productId: string) =>
     cart.find((c) => c.foodId === productId)?.quantity || 0;
@@ -71,9 +67,46 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      {/* ─── Header with Search ─── */}
+      <View style={styles.header}>
+        <View style={styles.headerTopRow}>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => navigation.goBack()}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="arrow-back" size={22} color={UOG_THEME.textDark} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {seller.businessName}
+            </Text>
+            <Text style={styles.headerSub} numberOfLines={1}>
+              {seller.category} • {seller.campus} Campus
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.headerSearchWrap}>
+          <Ionicons name="search" size={18} color={UOG_THEME.textMuted} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder={`Search in ${seller.businessName}...`}
+            placeholderTextColor={UOG_THEME.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Ionicons name="close-circle" size={18} color={UOG_THEME.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: cartCount > 0 ? 96 : 24 }}
+        contentContainerStyle={{ paddingBottom: 28 }}
       >
         {/* ─── Banner ─── */}
         <View style={styles.bannerWrap}>
@@ -85,14 +118,6 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
             </View>
           )}
           <View style={styles.bannerOverlay} />
-
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => navigation.goBack()}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="arrow-back" size={22} color={UOG_THEME.textDark} />
-          </TouchableOpacity>
         </View>
 
         {/* ─── Lounge Info Card ─── */}
@@ -146,46 +171,21 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
             </View>
             <View style={styles.metaPill}>
               <Ionicons name="bicycle-outline" size={14} color={UOG_THEME.green} />
-              <Text style={styles.metaText}>
-                Delivery {formatPrice(seller.deliveryFee ?? 15)}
-              </Text>
+              <PriceText
+                amount={seller.deliveryFee ?? 15}
+                prefix="Delivery "
+                style={styles.metaText}
+              />
             </View>
           </View>
         </View>
 
-        {/* ─── Category Filter Tabs (+ Newly Added, All Items, Categories) ─── */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsRow}
-        >
-          {categoryTabs.map((tab) => {
-            const active = selectedCategory === tab;
-            const isNewChip = tab === '+ Newly Added';
-            return (
-              <TouchableOpacity
-                key={tab}
-                style={[
-                  styles.tabChip,
-                  active &&
-                    (isNewChip
-                      ? { backgroundColor: UOG_THEME.amber, borderColor: UOG_THEME.amber }
-                      : styles.tabChipActive),
-                ]}
-                onPress={() => setSelectedCategory(tab)}
-                activeOpacity={0.85}
-              >
-                <Text
-                  style={[styles.tabText, active && styles.tabTextActive]}
-                >
-                  {tab}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
         {/* ─── Menu Items ─── */}
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Products</Text>
+          <Text style={styles.sectionCount}>{visibleProducts.length} items</Text>
+        </View>
+
         <View style={styles.itemsList}>
           {visibleProducts.length > 0 ? (
             visibleProducts.map((item) => {
@@ -200,7 +200,13 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
                     activeOpacity={0.85}
                     onPress={() =>
                       navigation.navigate('FoodDetail', {
-                        food: { ...item, _id: item.id, imageUrl: imgUri },
+                        food: {
+                          ...item,
+                          _id: item.id,
+                          sellerName: item.sellerName || seller.businessName,
+                          sellerCampus: item.sellerCampus || seller.campus,
+                          imageUrl: imgUri,
+                        },
                       })
                     }
                   >
@@ -221,18 +227,25 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
                         <Text style={styles.itemName} numberOfLines={1}>
                           {item.name}
                         </Text>
-                        {item.isNew && (
+                        {item.isNew ? (
                           <View style={styles.newBadge}>
                             <Text style={styles.newBadgeText}>+ New</Text>
                           </View>
-                        )}
+                        ) : item.isMostSold ? (
+                          <View style={styles.soldBadge}>
+                            <Text style={styles.newBadgeText}>Most Sold</Text>
+                          </View>
+                        ) : null}
                       </View>
                       {item.description ? (
                         <Text style={styles.itemDesc} numberOfLines={2}>
                           {item.description}
                         </Text>
                       ) : null}
-                      <Text style={styles.itemPrice}>{formatPrice(item.price)}</Text>
+                      <View style={styles.priceRow}>
+                        <PriceText amount={item.price} style={styles.itemPrice} />
+                        <Text style={styles.detailsHint}>Details ›</Text>
+                      </View>
                     </View>
                   </TouchableOpacity>
 
@@ -263,8 +276,9 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
                       style={styles.addBtn}
                       onPress={() => handleAdd(item)}
                       activeOpacity={0.85}
+                      accessibilityLabel={`Add ${item.name} to cart`}
                     >
-                      <Text style={styles.addBtnText}>+ Add</Text>
+                      <Ionicons name="cart-outline" size={18} color="#FFFFFF" />
                     </TouchableOpacity>
                   )}
                 </View>
@@ -273,39 +287,57 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
           ) : (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyText}>
-                No products available in this category yet.
+                No matching products in {seller.businessName}.
               </Text>
             </View>
           )}
         </View>
       </ScrollView>
-
-      {/* ─── Floating Bottom Cart Bar ─── */}
-      {cartCount > 0 && (
-        <View style={styles.floatingWrap}>
-          <TouchableOpacity
-            style={styles.floatingBar}
-            activeOpacity={0.9}
-            onPress={() =>
-              navigation.navigate('CustomerTabs', { screen: 'Cart' })
-            }
-          >
-            <Text style={styles.floatingSummary}>
-              {cartCount} {cartCount === 1 ? 'Item' : 'Items'} | {formatPrice(cartTotal)}
-            </Text>
-            <View style={styles.viewCartPill}>
-              <Text style={styles.viewCartText}>View Cart →</Text>
-            </View>
-          </TouchableOpacity>
-        </View>
-      )}
+      <CustomerBottomBar activeTab="Home" />
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: UOG_THEME.background },
-  bannerWrap: { position: 'relative', height: 190 },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: UOG_THEME.border,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: UOG_THEME.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  headerTitle: { fontSize: 17, fontWeight: '800', color: UOG_THEME.textDark },
+  headerSub: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 1 },
+  headerSearchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: UOG_THEME.background,
+    paddingHorizontal: 14,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+  },
+  searchInput: { flex: 1, fontSize: 14, color: UOG_THEME.textDark },
+
+  bannerWrap: { position: 'relative', height: 170 },
   bannerImage: { width: '100%', height: '100%' },
   bannerPlaceholder: {
     backgroundColor: UOG_THEME.green,
@@ -319,21 +351,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: 'rgba(0,0,0,0.2)',
-  },
-  backBtn: {
-    position: 'absolute',
-    top: 14,
-    left: 14,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 3,
   },
   infoCard: {
     marginHorizontal: 16,
@@ -370,18 +387,16 @@ const styles = StyleSheet.create({
   },
   metaText: { fontSize: 12, fontWeight: '600', color: UOG_THEME.textDark },
 
-  tabsRow: { paddingHorizontal: 16, paddingVertical: 14, gap: 8 },
-  tabChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: UOG_THEME.border,
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginTop: 16,
+    marginBottom: 10,
   },
-  tabChipActive: { backgroundColor: UOG_THEME.green, borderColor: UOG_THEME.green },
-  tabText: { fontSize: 13, fontWeight: '600', color: UOG_THEME.textDark },
-  tabTextActive: { color: '#FFFFFF' },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: UOG_THEME.textDark },
+  sectionCount: { fontSize: 12, fontWeight: '600', color: UOG_THEME.textMuted },
 
   itemsList: { paddingHorizontal: 16, gap: 12 },
   itemCard: {
@@ -413,17 +428,32 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 6,
   },
+  soldBadge: {
+    backgroundColor: UOG_THEME.green,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
   newBadgeText: { fontSize: 10, fontWeight: '800', color: '#FFFFFF' },
   itemDesc: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 3 },
-  itemPrice: { fontSize: 14, fontWeight: '800', color: UOG_THEME.green, marginTop: 6 },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingRight: 4,
+  },
+  itemPrice: { fontSize: 14, fontWeight: '800', color: UOG_THEME.green },
+  detailsHint: { fontSize: 11, fontWeight: '700', color: UOG_THEME.textMuted },
 
   addBtn: {
     backgroundColor: UOG_THEME.green,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    width: 38,
+    height: 36,
     borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  addBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -450,34 +480,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emptyText: { fontSize: 14, color: UOG_THEME.textMuted },
-
-  floatingWrap: {
-    position: 'absolute',
-    bottom: 16,
-    left: 16,
-    right: 16,
-  },
-  floatingBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: UOG_THEME.green,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    shadowColor: '#000',
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  floatingSummary: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
-  viewCartPill: {
-    backgroundColor: UOG_THEME.gold,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-  },
-  viewCartText: { fontSize: 13, fontWeight: '800', color: '#1F2937' },
 });
 
 export default LoungeDetailScreen;

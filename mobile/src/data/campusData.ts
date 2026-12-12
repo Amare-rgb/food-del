@@ -311,6 +311,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     inStock: true,
     isNew: true,
     isPopular: true,
+    isMostSold: true,
     rating: 4.8,
   },
   {
@@ -338,8 +339,9 @@ export const INITIAL_PRODUCTS: Product[] = [
     category: 'Drinks',
     imageUrl: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=600',
     inStock: true,
-    isNew: true,
+    isNew: false,
     isPopular: true,
+    isMostSold: true,
     rating: 4.8,
   },
   {
@@ -354,6 +356,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     imageUrl: 'https://images.unsplash.com/photo-1599490659213-e2b9527bd087?w=600',
     inStock: true,
     isNew: false,
+    isMostSold: true,
     rating: 4.6,
   },
   {
@@ -383,8 +386,9 @@ export const INITIAL_PRODUCTS: Product[] = [
     category: 'Lunch',
     imageUrl: 'https://images.unsplash.com/photo-1547592180-85f173990554?w=600',
     inStock: true,
-    isNew: true,
+    isNew: false,
     isPopular: true,
+    isMostSold: true,
     rating: 4.8,
   },
   {
@@ -415,6 +419,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     inStock: true,
     isNew: false,
     isPopular: true,
+    isMostSold: true,
     rating: 4.6,
   },
   {
@@ -444,8 +449,9 @@ export const INITIAL_PRODUCTS: Product[] = [
     category: 'Lunch',
     imageUrl: 'https://images.unsplash.com/photo-1550547660-d9450f859349?w=600',
     inStock: true,
-    isNew: true,
+    isNew: false,
     isPopular: true,
+    isMostSold: true,
     rating: 4.8,
   },
   {
@@ -474,7 +480,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     imageUrl: 'https://images.unsplash.com/photo-1531346878377-a5be20888e57?w=600',
     inStock: true,
     isNew: true,
-    isPopular: true,
+    isPopular: false,
     rating: 4.9,
   },
   {

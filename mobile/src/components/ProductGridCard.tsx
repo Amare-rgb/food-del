@@ -1,7 +1,14 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Image,
+  StyleSheet,
+  type GestureResponderEvent,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { formatPrice } from '../utils/format';
+import PriceText from './PriceText';
 import { UOG_THEME } from '../data/campusData';
 import type { Product } from '../types/types';
 
@@ -9,16 +16,21 @@ interface Props {
   item: Product;
   cartQty: number;
   onPress: () => void;
-  onQuickAdd: () => void;
+  onAddToCart: () => void;
 }
 
 const ProductGridCard: React.FC<Props> = ({
   item,
   cartQty,
   onPress,
-  onQuickAdd,
+  onAddToCart,
 }) => {
   const imgUri = item.imageUrl || item.image;
+
+  const handleCartPress = (e: GestureResponderEvent) => {
+    e?.stopPropagation?.();
+    onAddToCart();
+  };
 
   return (
     <TouchableOpacity
@@ -34,13 +46,24 @@ const ProductGridCard: React.FC<Props> = ({
             <Ionicons name="fast-food-outline" size={28} color={UOG_THEME.textMuted} />
           </View>
         )}
+
         {item.isNew ? (
           <View style={styles.newTag}>
             <Text style={styles.newTagText}>+ New</Text>
           </View>
+        ) : item.isMostSold ? (
+          <View style={styles.popularTag}>
+            <Text style={styles.newTagText}>Most Sold</Text>
+          </View>
         ) : item.isPopular ? (
           <View style={styles.popularTag}>
             <Text style={styles.newTagText}>Popular</Text>
+          </View>
+        ) : null}
+
+        {item.sellerCampus ? (
+          <View style={styles.campusTag}>
+            <Text style={styles.campusTagText}>{item.sellerCampus}</Text>
           </View>
         ) : null}
       </View>
@@ -54,16 +77,22 @@ const ProductGridCard: React.FC<Props> = ({
         </Text>
 
         <View style={styles.bottom}>
-          <Text style={styles.price}>{formatPrice(item.price)}</Text>
+          <PriceText amount={item.price} style={styles.price} />
           <TouchableOpacity
-            style={[styles.addBtn, cartQty > 0 && styles.addBtnActive]}
-            onPress={onQuickAdd}
+            style={[styles.cartBtn, cartQty > 0 && styles.cartBtnActive]}
+            onPress={handleCartPress}
             activeOpacity={0.8}
+            accessibilityLabel={`Add ${item.name} to cart`}
           >
-            {cartQty > 0 ? (
-              <Text style={styles.addQty}>{cartQty}</Text>
-            ) : (
-              <Ionicons name="add" size={18} color="#FFFFFF" />
+            <Ionicons
+              name={cartQty > 0 ? 'cart' : 'cart-outline'}
+              size={18}
+              color="#FFFFFF"
+            />
+            {cartQty > 0 && (
+              <View style={styles.qtyBadge}>
+                <Text style={styles.qtyBadgeText}>{cartQty}</Text>
+              </View>
             )}
           </TouchableOpacity>
         </View>
@@ -109,6 +138,16 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   newTagText: { fontSize: 10, fontWeight: '800', color: '#FFFFFF' },
+  campusTag: {
+    position: 'absolute',
+    bottom: 8,
+    right: 8,
+    backgroundColor: 'rgba(17, 24, 39, 0.72)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  campusTagText: { fontSize: 10, fontWeight: '700', color: '#FFFFFF' },
   body: { padding: 10 },
   name: { fontSize: 14, fontWeight: '700', color: UOG_THEME.textDark },
   vendor: { fontSize: 11, color: UOG_THEME.textMuted, marginTop: 2 },
@@ -119,16 +158,31 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   price: { fontSize: 14, fontWeight: '800', color: UOG_THEME.green },
-  addBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+  cartBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
     backgroundColor: UOG_THEME.green,
     justifyContent: 'center',
     alignItems: 'center',
+    position: 'relative',
   },
-  addBtnActive: { backgroundColor: UOG_THEME.gold },
-  addQty: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  cartBtnActive: { backgroundColor: UOG_THEME.gold },
+  qtyBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: UOG_THEME.green,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  qtyBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
 });
 
 export default ProductGridCard;

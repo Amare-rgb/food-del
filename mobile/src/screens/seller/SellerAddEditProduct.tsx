@@ -16,8 +16,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 
 import { useApp } from '../../context/AppContext';
+import PriceText from '../../components/PriceText';
 import { PRODUCT_CATEGORIES, UOG_THEME } from '../../data/campusData';
 import type { Product } from '../../types/types';
+
+const QUICK_PRICES = [45, 75, 110, 160];
 
 const SellerAddEditProduct = ({ route, navigation }: any) => {
   const existing: Product | undefined = route?.params?.product;
@@ -36,6 +39,9 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
   );
   const [inStock, setInStock] = useState<boolean>(existing?.inStock ?? true);
   const [isNew, setIsNew] = useState<boolean>(existing?.isNew ?? true);
+  const [isMostSold, setIsMostSold] = useState<boolean>(
+    existing?.isMostSold ?? false
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const pickImage = async () => {
@@ -48,10 +54,11 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.7,
+        quality: 0.75,
       });
       if (!res.canceled && res.assets?.[0]?.uri) {
         setImageUrl(res.assets[0].uri);
+        setErrorMsg(null);
       }
     } catch {
       setErrorMsg('Could not open image picker.');
@@ -65,7 +72,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
     }
     const parsedPrice = Number(price);
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      return setErrorMsg('Please enter a valid price in ETB.');
+      return setErrorMsg('Please enter a valid price.');
     }
 
     upsertProduct({
@@ -80,10 +87,14 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
       imageUrl: imageUrl.trim() || undefined,
       inStock,
       isNew,
+      isMostSold,
+      isPopular: existing?.isPopular || isMostSold,
       rating: existing?.rating ?? 4.8,
     });
     navigation.goBack();
   };
+
+  const previewPrice = Number(price) || 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -92,7 +103,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
           <Ionicons name="arrow-back" size={22} color={UOG_THEME.textDark} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {existing ? 'Edit Product' : 'Add Product'}
+          {existing ? 'Edit Product' : 'Add New Product'}
         </Text>
         <View style={{ width: 38 }} />
       </View>
@@ -114,7 +125,14 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
           ) : null}
 
           <View style={styles.card}>
-            <Text style={styles.label}>Product Image</Text>
+            <View style={styles.labelRow}>
+              <Text style={[styles.label, { marginTop: 0 }]}>Product Image</Text>
+              {imageUrl ? (
+                <TouchableOpacity onPress={() => setImageUrl('')}>
+                  <Text style={styles.clearLink}>Clear photo</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
             <TouchableOpacity style={styles.imagePicker} onPress={pickImage}>
               {imageUrl ? (
                 <Image source={{ uri: imageUrl }} style={styles.previewImg} />
@@ -134,7 +152,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
               autoCapitalize="none"
             />
 
-            <Text style={styles.label}>Product Name</Text>
+            <Text style={styles.label}>Product Name *</Text>
             <TextInput
               style={styles.input}
               placeholder="e.g. Special Beyaynetu"
@@ -143,17 +161,32 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
               onChangeText={setName}
             />
 
-            <Text style={styles.label}>Price (ETB)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. 120"
-              placeholderTextColor={UOG_THEME.textMuted}
-              keyboardType="numeric"
-              value={price}
-              onChangeText={setPrice}
-            />
+            <Text style={styles.label}>Price *</Text>
+            <View style={styles.priceInputWrap}>
+              <TextInput
+                style={styles.priceInputField}
+                placeholder="e.g. 120"
+                placeholderTextColor={UOG_THEME.textMuted}
+                keyboardType="numeric"
+                value={price}
+                onChangeText={setPrice}
+              />
+              <Text style={styles.currencySuffix}>ETB</Text>
+            </View>
 
-            <Text style={styles.label}>Category</Text>
+            <View style={styles.presetRow}>
+              {QUICK_PRICES.map((amt) => (
+                <TouchableOpacity
+                  key={amt}
+                  style={styles.presetChip}
+                  onPress={() => setPrice(String(amt))}
+                >
+                  <PriceText amount={amt} style={styles.presetChipText} />
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.label}>Category *</Text>
             <View style={styles.chipsWrap}>
               {PRODUCT_CATEGORIES.map((cat) => {
                 const active = category === cat;
@@ -201,6 +234,39 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
                 thumbColor={isNew ? UOG_THEME.amber : '#9CA3AF'}
               />
             </View>
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Highlight as "Most Sold"</Text>
+              <Switch
+                value={isMostSold}
+                onValueChange={setIsMostSold}
+                trackColor={{ false: '#D1D5DB', true: '#86EFAC' }}
+                thumbColor={isMostSold ? UOG_THEME.green : '#9CA3AF'}
+              />
+            </View>
+          </View>
+
+          {/* ─── Live Student Preview Card ─── */}
+          <View style={styles.previewCard}>
+            <Text style={styles.previewLabel}>STUDENT MENU PREVIEW</Text>
+            <View style={styles.previewRow}>
+              {imageUrl ? (
+                <Image source={{ uri: imageUrl }} style={styles.previewThumb} />
+              ) : (
+                <View style={[styles.previewThumb, styles.previewThumbEmpty]}>
+                  <Ionicons name="fast-food-outline" size={20} color={UOG_THEME.textMuted} />
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={styles.previewName} numberOfLines={1}>
+                  {name.trim() || 'Product Name'}
+                </Text>
+                <Text style={styles.previewSeller} numberOfLines={1}>
+                  From: {activeSeller.businessName} • {category}
+                </Text>
+                <PriceText amount={previewPrice} style={styles.previewPrice} />
+              </View>
+            </View>
           </View>
 
           <TouchableOpacity
@@ -209,7 +275,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
             activeOpacity={0.9}
           >
             <Text style={styles.saveBtnText}>
-              {existing ? 'Update Product' : 'Save Product'}
+              {existing ? 'Update Product' : 'Publish Product'}
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -238,7 +304,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: UOG_THEME.textDark },
+  headerTitle: { fontSize: 17, fontWeight: '800', color: UOG_THEME.textDark },
   content: { padding: 16, gap: 14, paddingBottom: 32 },
   errorBanner: {
     flexDirection: 'row',
@@ -251,13 +317,20 @@ const styles = StyleSheet.create({
   errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#B91C1C' },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 18,
     padding: 16,
     shadowColor: '#000',
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 2,
   },
+  labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  clearLink: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
   label: {
     fontSize: 13,
     fontWeight: '700',
@@ -291,6 +364,36 @@ const styles = StyleSheet.create({
     color: UOG_THEME.textDark,
     backgroundColor: UOG_THEME.background,
   },
+  priceInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+    borderRadius: 12,
+    backgroundColor: UOG_THEME.background,
+    paddingHorizontal: 14,
+  },
+  priceInputField: {
+    flex: 1,
+    paddingVertical: 11,
+    fontSize: 15,
+    fontWeight: '700',
+    color: UOG_THEME.textDark,
+  },
+  currencySuffix: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: UOG_THEME.textMuted,
+    marginLeft: 8,
+  },
+  presetRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  presetChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    backgroundColor: UOG_THEME.greenLight,
+  },
+  presetChipText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.green },
   textArea: { minHeight: 82, textAlignVertical: 'top' },
   chipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
@@ -314,6 +417,27 @@ const styles = StyleSheet.create({
     borderTopColor: '#F3F4F6',
   },
   switchLabel: { fontSize: 14, fontWeight: '600', color: UOG_THEME.textDark },
+
+  previewCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+  },
+  previewLabel: { fontSize: 10, fontWeight: '800', color: UOG_THEME.textMuted, letterSpacing: 0.5 },
+  previewRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  previewThumb: { width: 58, height: 58, borderRadius: 12 },
+  previewThumbEmpty: {
+    backgroundColor: UOG_THEME.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  previewName: { fontSize: 15, fontWeight: '700', color: UOG_THEME.textDark },
+  previewSeller: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2 },
+  previewPrice: { fontSize: 15, fontWeight: '800', color: UOG_THEME.green, marginTop: 4 },
+
   saveBtn: {
     backgroundColor: UOG_THEME.green,
     borderRadius: 16,

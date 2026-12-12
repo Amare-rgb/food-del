@@ -4,6 +4,13 @@ node_modules/
 # Environment variables
 .env
 
+# Private local role seeds & credentials (never push to GitHub)
+prisma/seed.local.js
+prisma/seed-*.local.js
+prisma/*.local.js
+prisma/*.local.json
+prisma/seed-credentials.*
+
 # Logs and OS files
 npm-debug.log*
 .DS_Store

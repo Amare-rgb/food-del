@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 
 import { useApp } from '../context/AppContext';
 import { UOG_THEME } from '../data/campusData';
@@ -61,6 +62,8 @@ const MenuRow: React.FC<MenuRowProps> = ({
 );
 
 const ProfileScreen = ({ navigation }: any) => {
+  const rootNav = useNavigation<any>();
+  const nav = navigation || rootNav;
   const {
     user,
     logout,
@@ -84,9 +87,10 @@ const ProfileScreen = ({ navigation }: any) => {
   }>({ visible: false, title: '', body: '' });
 
   const isGuest = !user;
+  const isSellerRole = (user?.role || '').toUpperCase() === 'SELLER';
   const isApprovedSeller =
-    (user?.role || '').toUpperCase() === 'SELLER' &&
-    user?.sellerProfile?.isApproved === true;
+    isSellerRole &&
+    (user?.sellerProfile ? user.sellerProfile.isApproved === true : true);
 
   const dormSummary = dormBlock
     ? `${campus} Campus • ${dormBlock}${dormRoom ? `, Room ${dormRoom}` : ''}`
@@ -104,10 +108,12 @@ const ProfileScreen = ({ navigation }: any) => {
   };
 
   const handleBecomeSeller = () => {
-    if (isGuest) {
-      return promptLogin('Sign in or register first before applying to become a campus seller.');
+    const parent = nav.getParent?.();
+    if (parent) {
+      parent.navigate('SellerRegister');
+    } else {
+      nav.navigate('SellerRegister');
     }
-    navigation.navigate('SellerRegister');
   };
 
   const handleSettings = () => {
@@ -162,7 +168,7 @@ const ProfileScreen = ({ navigation }: any) => {
                 onPress={() => navigation.navigate('Login')}
               >
                 <Ionicons name="log-in-outline" size={18} color="#1F2937" />
-                <Text style={styles.signInBtnText}>Sign In / Register</Text>
+                <Text style={styles.signInBtnText}>Sign In / Customer Sign Up</Text>
               </TouchableOpacity>
             </React.Fragment>
           ) : (

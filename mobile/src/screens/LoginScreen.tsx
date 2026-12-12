@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -20,33 +20,57 @@ import { COLORS, SIZES, FONTS } from '../utils/theme';
 // ✅ Simple email regex — catches obvious typos before hitting the server
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const LoginScreen = () => {
-  const [email, setEmail] = useState('');
+const LoginScreen = ({ route, navigation }: any) => {
+  const [email, setEmail] = useState(route?.params?.prefillEmail || '');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [bannerNotice, setBannerNotice] = useState<string | null>(
+    route?.params?.notice || null
+  );
 
   const { login, register } = useApp();
+
+  useEffect(() => {
+    if (route?.params?.prefillEmail) {
+      setEmail(route.params.prefillEmail);
+      setIsLogin(true);
+      setErrorMsg(null);
+    }
+    if (route?.params?.notice) {
+      setBannerNotice(route.params.notice);
+    }
+  }, [route?.params?.prefillEmail, route?.params?.notice]);
 
   // ═══════════════════════════════════════════
   // SUBMIT
   // ═══════════════════════════════════════════
   const handleSubmit = async () => {
+    setErrorMsg(null);
     // ─── Validate ───
     if (!email.trim() || !password) {
-      return Alert.alert('Error', 'Please fill email and password');
+      const msg = 'Please fill email and password';
+      setErrorMsg(msg);
+      return Alert.alert('Error', msg);
     }
     if (!EMAIL_RE.test(email.trim())) {
-      return Alert.alert('Error', 'Please enter a valid email address');
+      const msg = 'Please enter a valid email address';
+      setErrorMsg(msg);
+      return Alert.alert('Error', msg);
     }
     if (!isLogin && !name.trim()) {
-      return Alert.alert('Error', 'Please enter your full name');
+      const msg = 'Please enter your full name';
+      setErrorMsg(msg);
+      return Alert.alert('Error', msg);
     }
     if (password.length < 6) {
-      return Alert.alert('Error', 'Password must be at least 6 characters');
+      const msg = 'Password must be at least 6 characters';
+      setErrorMsg(msg);
+      return Alert.alert('Error', msg);
     }
 
     setLoading(true);
@@ -71,10 +95,17 @@ const LoginScreen = () => {
       // ✅ Normalize role — backend sends lowercase, but be safe
       const role = (loggedInUser.role || '').toLowerCase();
       const isAdmin = role === 'admin';
-      const isCourier = role === 'courier';
+      const isSeller = role === 'seller';
+      const isCourier = role === 'courier' || role === 'rider';
 
       Alert.alert(
-        isAdmin ? 'Welcome Admin 👑' : isCourier ? 'Welcome Courier 🛵' : 'Welcome 👋',
+        isAdmin
+          ? 'Welcome Admin 👑'
+          : isSeller
+          ? 'Welcome Seller 🏪'
+          : isCourier
+          ? 'Welcome Rider 🛵'
+          : 'Welcome 👋',
         `Signed in as ${loggedInUser.name}\nRole: ${role || 'customer'}`
       );
       // ✅ No manual navigation — AppNavigator re-renders on `user` change
@@ -99,6 +130,7 @@ const LoginScreen = () => {
         message = err?.message || message;
       }
 
+      setErrorMsg(message);
       Alert.alert(isLogin ? 'Login Failed' : 'Signup Failed', message);
     } finally {
       setLoading(false);
@@ -116,6 +148,15 @@ const LoginScreen = () => {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {navigation?.canGoBack?.() ? (
+            <TouchableOpacity
+              style={styles.backBtn}
+              onPress={() => navigation.goBack()}
+            >
+              <Ionicons name="arrow-back" size={22} color={COLORS.dark} />
+            </TouchableOpacity>
+          ) : null}
+
           {/* ✅ Logo with graceful fallback */}
           <Image
             source={require('../public/logo.jpeg')}
@@ -125,11 +166,27 @@ const LoginScreen = () => {
           />
 
           <Text style={styles.title}>
-            {isLogin ? 'Welcome Back' : 'Create Account'}
+            {isLogin ? 'Welcome Back' : 'Create Customer Account'}
           </Text>
           <Text style={styles.subtitle}>
-            {isLogin ? 'Sign in to continue' : 'Sign up to get started'}
+            {isLogin
+              ? 'Sign in with your Student, Seller, Rider, or Admin account'
+              : 'Sign up as a student or customer to order on campus'}
           </Text>
+
+          {bannerNotice ? (
+            <View style={styles.noticeBanner}>
+              <Ionicons name="checkmark-circle" size={18} color="#15803D" />
+              <Text style={styles.noticeText}>{bannerNotice}</Text>
+            </View>
+          ) : null}
+
+          {errorMsg ? (
+            <View style={styles.errorBanner}>
+              <Ionicons name="alert-circle" size={18} color="#B91C1C" />
+              <Text style={styles.errorText}>{errorMsg}</Text>
+            </View>
+          ) : null}
 
           {/* Name (register only) */}
           {!isLogin && (
@@ -215,10 +272,11 @@ const LoginScreen = () => {
             )}
           </TouchableOpacity>
 
-          {/* Toggle Login / Register */}
+          {/* Toggle Login / Customer Register */}
           <TouchableOpacity
             onPress={() => {
               setIsLogin(!isLogin);
+              setErrorMsg(null);
               setName('');
               setPhone('');
             }}
@@ -226,11 +284,23 @@ const LoginScreen = () => {
           >
             <Text style={styles.switchText}>
               {isLogin
-                ? "Don't have an account? "
+                ? "Don't have a customer account? "
                 : 'Already have an account? '}
               <Text style={styles.switchLink}>
-                {isLogin ? 'Sign Up' : 'Sign In'}
+                {isLogin ? 'Customer Sign Up' : 'Sign In'}
               </Text>
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.sellerLinkBox}
+            onPress={() => navigation?.navigate('SellerRegister')}
+            disabled={loading}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="storefront-outline" size={17} color="#1B5E20" />
+            <Text style={styles.sellerLinkText}>
+              Selling on campus? <Text style={styles.sellerLinkBold}>Register as a Seller →</Text>
             </Text>
           </TouchableOpacity>
         </ScrollView>
@@ -294,6 +364,47 @@ const styles = StyleSheet.create({
   buttonText: { ...FONTS.h4, color: COLORS.white },
   switchText: { ...FONTS.body, color: COLORS.gray, textAlign: 'center' },
   switchLink: { color: COLORS.primary, fontWeight: '600' },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.lightGray,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: SIZES.sm,
+  },
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#DCFCE7',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: SIZES.md,
+  },
+  noticeText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#15803D' },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEE2E2',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: SIZES.md,
+  },
+  errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#B91C1C' },
+  sellerLinkBox: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#E8F5E9',
+  },
+  sellerLinkText: { fontSize: 13, color: '#1F2937' },
+  sellerLinkBold: { fontWeight: '800', color: '#1B5E20' },
 });
 
 export default LoginScreen;

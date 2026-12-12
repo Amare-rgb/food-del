@@ -31,10 +31,14 @@ export interface SellerProfile {
   id: string;
   _id?: string;
   userId?: string;
+  ownerName?: string;
   businessName: string;
   category: SellerCategory | string;
   campus: UoGCampus | string;
+  landmark?: string;
+  operatingHours?: string;
   phone: string;
+  payoutPhone?: string;
   description?: string;
   imageUrl?: string;
   bannerUrl?: string;
@@ -44,6 +48,7 @@ export interface SellerProfile {
   deliveryFee?: number;
   isOpen: boolean;
   isApproved: boolean;
+  subscriptionPlan?: 'Monthly' | 'Quarterly';
   subscriptionExpiry: string; // ISO date string; must be > now & isApproved === true to show publicly
   createdAt?: string;
   updatedAt?: string;
@@ -84,6 +89,7 @@ export interface Product {
   inStock: boolean;
   isNew?: boolean;
   isPopular?: boolean;
+  isMostSold?: boolean;
   rating?: number;
   createdAt?: string;
   updatedAt?: string;

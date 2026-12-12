@@ -51,10 +51,7 @@ const sanitize = (user) => ({
   createdAt: user.createdAt,
 });
 
-// ═══════════════════════════════════════════
-// PUBLIC — SIGNUP
-// ═══════════════════════════════════════════
-exports.signup = async (req, res) => {
+const createUserWithRole = async (req, res, targetRole) => {
   const parsed = signupSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({
@@ -67,8 +64,9 @@ exports.signup = async (req, res) => {
   const { name, email, password, phone } = parsed.data;
 
   try {
+    const normalizedEmail = email.toLowerCase().trim();
     const exists = await prisma.user.findUnique({
-      where: { email: email.toLowerCase().trim() },
+      where: { email: normalizedEmail },
     });
 
     if (exists) {
@@ -82,10 +80,10 @@ exports.signup = async (req, res) => {
     const user = await prisma.user.create({
       data: {
         name: name.trim(),
-        email: email.toLowerCase().trim(),
+        email: normalizedEmail,
         password: hash,
         phone: phone || null,
-        role: "customer", 
+        role: targetRole,
       },
     });
 
@@ -101,6 +99,16 @@ exports.signup = async (req, res) => {
     res.status(500).json({ success: false, message: "Signup failed" });
   }
 };
+
+// ═══════════════════════════════════════════
+// PUBLIC — SIGNUP (CUSTOMER)
+// ═══════════════════════════════════════════
+exports.signup = (req, res) => createUserWithRole(req, res, "customer");
+
+// ═══════════════════════════════════════════
+// PUBLIC — REGISTER SELLER
+// ═══════════════════════════════════════════
+exports.registerSeller = (req, res) => createUserWithRole(req, res, "seller");
 
 // ═══════════════════════════════════════════
 // PUBLIC — LOGIN
@@ -384,7 +392,7 @@ exports.updateUserRole = async (req, res) => {
   try {
     const role = String(req.body.role || "").toLowerCase();
 
-    if (!["customer", "courier", "admin"].includes(role)) {
+    if (!["customer", "courier", "rider", "seller", "admin"].includes(role)) {
       return res
         .status(400)
         .json({ success: false, message: "Invalid role" });

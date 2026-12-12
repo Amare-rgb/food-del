@@ -14,7 +14,7 @@ router.get("/mine", orderController.listMine); // alias
 router.get("/all", requireRole("admin"), orderController.listAll);
 router.get(
   "/pending/list",
-  requireRole("admin", "courier"),
+  requireRole("admin", "courier", "rider"),
   orderController.listPending
 );
 router.get("/stats", requireRole("admin"), orderController.getStats);
@@ -25,22 +25,22 @@ router.post("/", orderController.create);
 // ─── Dynamic routes LAST ───
 router.get("/:id", orderController.getById);
 
-// 🛵 Couriers accept orders (admin can too, if needed)
+// 🛵 Couriers/Riders accept orders (admin can too, if needed)
 router.post(
   "/:id/accept",
-  requireRole("courier", "admin"),
+  requireRole("courier", "rider", "admin"),
   orderController.accept
 );
 
-// Status updates — Allow admin AND courier to update status
+// Status updates — Allow admin AND courier/rider to update status
 router.patch(
   "/:id/status",
-  requireRole("admin", "courier"),
+  requireRole("admin", "courier", "rider"),
   orderController.updateStatus
 );
 router.put(
   "/:id/status",
-  requireRole("admin", "courier"),
+  requireRole("admin", "courier", "rider"),
   orderController.updateStatus
 );
 

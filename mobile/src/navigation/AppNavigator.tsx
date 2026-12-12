@@ -39,18 +39,27 @@ const UOG_GREEN = '#1B5E20';
 // ═══════════════════════════════════════════
 // Types
 // ═══════════════════════════════════════════
-export type RootStackParamList = {
-  CustomerTabs: { screen?: keyof CustomerTabParamList } | undefined;
+export type CustomerSubStackParamList = {
   CampusDetail: { campus: UoGCampus | string };
   LoungeDetail: { seller?: SellerProfile; sellerId?: string; loungeId?: string };
+  FoodDetail: { food?: any; foodId?: string };
+  Favorites: undefined;
+  EditProfile: undefined;
   SellerRegister: undefined;
+};
+
+export type RootStackParamList = CustomerSubStackParamList & {
+  CustomerTabs:
+    | { screen?: keyof CustomerTabParamList; params?: Record<string, any> }
+    | undefined;
   Onboarding: undefined;
-  Login: undefined;
+  Login:
+    | { prefillEmail?: string; notice?: string; registeredSeller?: boolean }
+    | undefined;
   AdminDrawer: undefined;
   SellerTabs: undefined;
   RiderTabs: undefined;
   CourierDrawer: undefined;
-  FoodDetail: { food?: any; foodId?: string };
   Checkout:
     | { total?: number; delivery?: number; vat?: number; itemCount?: number }
     | undefined;
@@ -65,9 +74,7 @@ export type RootStackParamList = {
         paidAt?: string;
       }
     | undefined;
-  Favorites: undefined;
   CartModal: undefined;
-  EditProfile: undefined;
 };
 
 export type CustomerTabParamList = {
@@ -116,8 +123,8 @@ const CustomerTabs: React.FC = () => {
       })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Search" component={SearchScreen} />
       <Tab.Screen name="Cart" component={CartScreen} />
+      <Tab.Screen name="Search" component={SearchScreen} />
       <Tab.Screen name="Orders" component={OrdersScreen} />
       <Tab.Screen name="Profile" component={ProfileScreen} />
     </Tab.Navigator>
@@ -172,11 +179,9 @@ const AppNavigator: React.FC = () => {
             component={CartScreen}
             options={{ presentation: 'modal' }}
           />
+          <Stack.Screen name="Login" component={LoginScreen} />
           {!user && (
-            <React.Fragment>
-              <Stack.Screen name="Login" component={LoginScreen} />
-              <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-            </React.Fragment>
+            <Stack.Screen name="Onboarding" component={OnboardingScreen} />
           )}
         </Stack.Navigator>
       )}

@@ -145,15 +145,32 @@ interface AppContextType {
   activeSeller: SellerProfile;
   riders: CampusUser[];
   registerSeller: (data: {
+    ownerName?: string;
+    email?: string;
+    password?: string;
     businessName: string;
     category: string;
     campus: UoGCampus | string;
+    landmark?: string;
+    operatingHours?: string;
     phone: string;
+    payoutPhone?: string;
+    description?: string;
+    imageUrl?: string;
+    bannerUrl?: string;
+    deliveryTime?: string;
+    deliveryFee?: number;
+    subscriptionPlan?: 'Monthly' | 'Quarterly';
     licenseUrl?: string;
   }) => Promise<SellerProfile>;
+  updateSellerProfile: (sellerId: string, patch: Partial<SellerProfile>) => void;
   toggleSellerOpen: (sellerId: string, nextOpen?: boolean) => void;
   approveSeller: (sellerId: string, subscriptionDays?: number) => void;
-  renewSellerSubscription: (sellerId: string, days?: number) => void;
+  renewSellerSubscription: (
+    sellerId: string,
+    days?: number,
+    plan?: 'Monthly' | 'Quarterly'
+  ) => void;
   upsertProduct: (
     data: Omit<Product, 'id' | 'sellerId'> & { id?: string; sellerId?: string }
   ) => Product;
@@ -189,6 +206,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [sellers, setSellers] = useState<SellerProfile[]>(INITIAL_SELLERS);
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
   const [campusOrders, setCampusOrders] = useState<CampusOrder[]>(INITIAL_CAMPUS_ORDERS);
+  const [localAccounts, setLocalAccounts] = useState<{ user: User; password: string }[]>([]);
   const [riders, setRiders] = useState<CampusUser[]>([
     {
       id: 'rider-1',
@@ -209,7 +227,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const bootstrap = async () => {
     try {
-      const [storedToken, storedUser, storedCart, storedFav, storedCampus, storedDorm] =
+      const [storedToken, storedUser, storedCart, storedFav, storedCampus, storedDorm, storedAccounts, storedSellers] =
         await Promise.all([
           AsyncStorage.getItem('token'),
           AsyncStorage.getItem('user'),
@@ -217,8 +235,23 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           AsyncStorage.getItem('favorites'),
           AsyncStorage.getItem('uog_campus'),
           AsyncStorage.getItem('uog_dorm'),
+          AsyncStorage.getItem('uog_local_accounts'),
+          AsyncStorage.getItem('uog_local_sellers'),
         ]);
 
+      if (storedAccounts) {
+        try {
+          setLocalAccounts(JSON.parse(storedAccounts));
+        } catch {}
+      }
+      if (storedSellers) {
+        try {
+          const parsedSellers: SellerProfile[] = JSON.parse(storedSellers);
+          if (Array.isArray(parsedSellers) && parsedSellers.length > 0) {
+            setSellers(parsedSellers);
+          }
+        } catch {}
+      }
       if (storedCart) setCart(JSON.parse(storedCart));
       if (storedFav) setFavorites(JSON.parse(storedFav));
       if (storedCampus) setCampusState(storedCampus);
@@ -234,16 +267,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         setToken(storedToken);
         setUser(JSON.parse(storedUser));
 
-        try {
-          const res = await authService.me();
-          const freshUser: User = res.user;
-          setUser(freshUser);
-          await AsyncStorage.setItem('user', JSON.stringify(freshUser));
-          await refreshOrders();
-        } catch (err) {
-          await AsyncStorage.multiRemove(['token', 'user']);
-          setToken(null);
-          setUser(null);
+        if (!storedToken.startsWith('local-token-')) {
+          try {
+            const res = await authService.me();
+            const freshUser: User = res.user;
+            setUser(freshUser);
+            await AsyncStorage.setItem('user', JSON.stringify(freshUser));
+            await refreshOrders();
+          } catch (err) {
+            await AsyncStorage.multiRemove(['token', 'user']);
+            setToken(null);
+            setUser(null);
+          }
         }
       }
     } catch (e) {
@@ -311,11 +346,30 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   // ─── AUTH ───
   const login = async (email: string, password: string): Promise<User> => {
-    const res = await authService.login({ email, password });
+    const normalized = email.trim().toLowerCase();
+    const localMatch = localAccounts.find(
+      (a) => a.user.email.toLowerCase() === normalized
+    );
+
+    if (localMatch) {
+      if (localMatch.password !== password) {
+        throw new Error('Invalid email or password');
+      }
+      const localToken = `local-token-${localMatch.user.id}`;
+      setUser(localMatch.user);
+      setToken(localToken);
+      setIsCustomerView(false);
+      await AsyncStorage.setItem('token', localToken);
+      await AsyncStorage.setItem('user', JSON.stringify(localMatch.user));
+      return localMatch.user;
+    }
+
+    const res = await authService.login({ email: normalized, password });
     const loggedInUser: User = res.user;
 
     setUser(loggedInUser);
     setToken(res.token);
+    setIsCustomerView(false);
     await AsyncStorage.setItem('token', res.token);
     await AsyncStorage.setItem('user', JSON.stringify(loggedInUser));
 
@@ -334,15 +388,47 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     password: string,
     phone?: string
   ): Promise<User> => {
-    const res = await authService.register({ name, email, password, phone });
-    const newUser: User = res.user;
+    const normalized = email.trim().toLowerCase();
+    try {
+      const res = await authService.register({
+        name: name.trim(),
+        email: normalized,
+        password,
+        phone,
+      });
+      const newUser: User = res.user;
 
-    setUser(newUser);
-    setToken(res.token);
-    await AsyncStorage.setItem('token', res.token);
-    await AsyncStorage.setItem('user', JSON.stringify(newUser));
+      setUser(newUser);
+      setToken(res.token);
+      await AsyncStorage.setItem('token', res.token);
+      await AsyncStorage.setItem('user', JSON.stringify(newUser));
 
-    return newUser;
+      return newUser;
+    } catch (err: any) {
+      // Allow frontend-only customer registration when backend is offline
+      if (err?.response) throw err;
+      const newUser: User = {
+        id: `customer-${Date.now()}`,
+        _id: `customer-${Date.now()}`,
+        name: name.trim(),
+        email: normalized,
+        role: 'CUSTOMER',
+        phone: phone?.trim() || undefined,
+        campus,
+      };
+      const nextAccounts = [
+        ...localAccounts.filter((a) => a.user.email.toLowerCase() !== normalized),
+        { user: newUser, password },
+      ];
+      setLocalAccounts(nextAccounts);
+      await AsyncStorage.setItem('uog_local_accounts', JSON.stringify(nextAccounts));
+      const localToken = `local-token-${newUser.id}`;
+      setUser(newUser);
+      setToken(localToken);
+      await AsyncStorage.setItem('token', localToken);
+      await AsyncStorage.setItem('user', JSON.stringify(newUser));
+      return newUser;
+    }
   };
 
   const setCampus = async (nextCampus: UoGCampus | string) => {
@@ -434,35 +520,113 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     sellers[0];
 
   const registerSeller = async (data: {
+    ownerName?: string;
+    email?: string;
+    password?: string;
     businessName: string;
     category: string;
     campus: UoGCampus | string;
+    landmark?: string;
+    operatingHours?: string;
     phone: string;
+    payoutPhone?: string;
+    description?: string;
+    imageUrl?: string;
+    bannerUrl?: string;
+    deliveryTime?: string;
+    deliveryFee?: number;
+    subscriptionPlan?: 'Monthly' | 'Quarterly';
     licenseUrl?: string;
   }): Promise<SellerProfile> => {
+    const sellerId = user?.sellerProfile?.id || `seller-${Date.now()}`;
+    const sellerUserId = user?.id || `user-seller-${Date.now()}`;
+    const normalizedEmail = (data.email || user?.email || `${sellerId}@uogdelivery.local`)
+      .toLowerCase()
+      .trim();
+
     const newSeller: SellerProfile = {
-      id: `seller-${Date.now()}`,
-      userId: user?.id,
+      id: sellerId,
+      userId: sellerUserId,
+      ownerName: data.ownerName?.trim() || user?.name,
       businessName: data.businessName.trim(),
       category: data.category,
       campus: data.campus,
+      landmark: data.landmark?.trim() || undefined,
+      operatingHours: data.operatingHours?.trim() || '07:30 AM - 09:30 PM',
       phone: data.phone.trim(),
+      payoutPhone: data.payoutPhone?.trim() || data.phone.trim(),
+      description: data.description?.trim() || undefined,
+      imageUrl: data.imageUrl?.trim() || undefined,
+      bannerUrl: data.bannerUrl?.trim() || data.imageUrl?.trim() || undefined,
       licenseUrl: data.licenseUrl,
       rating: 5.0,
-      deliveryTime: '15-20 mins',
-      deliveryFee: 15,
+      deliveryTime: data.deliveryTime || '15-20 mins',
+      deliveryFee: data.deliveryFee ?? 15,
       isOpen: true,
       isApproved: false, // Pending admin approval
-      subscriptionExpiry: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
+      subscriptionPlan: data.subscriptionPlan || 'Monthly',
+      subscriptionExpiry: new Date(
+        Date.now() + 30 * 24 * 60 * 60 * 1000
+      ).toISOString(),
+      createdAt: user?.sellerProfile?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
-    setSellers((prev) => [newSeller, ...prev]);
-    if (user) {
-      const updatedUser: User = { ...user, sellerProfile: newSeller };
-      setUser(updatedUser);
-      await AsyncStorage.setItem('user', JSON.stringify(updatedUser));
+
+    let nextSellers: SellerProfile[] = [];
+    setSellers((prev) => {
+      const exists = prev.some((s) => s.id === newSeller.id);
+      nextSellers = exists
+        ? prev.map((s) => (s.id === newSeller.id ? newSeller : s))
+        : [newSeller, ...prev];
+      return nextSellers;
+    });
+    await AsyncStorage.setItem(
+      'uog_local_sellers',
+      JSON.stringify(
+        sellers.some((s) => s.id === newSeller.id)
+          ? sellers.map((s) => (s.id === newSeller.id ? newSeller : s))
+          : [newSeller, ...sellers]
+      )
+    );
+
+    if (data.password) {
+      const sellerUser: User = {
+        id: sellerUserId,
+        _id: sellerUserId,
+        name: data.ownerName?.trim() || data.businessName.trim(),
+        email: normalizedEmail,
+        role: 'SELLER',
+        phone: data.phone.trim(),
+        campus: data.campus,
+        sellerProfile: newSeller,
+      };
+      const nextAccounts = [
+        ...localAccounts.filter(
+          (a) => a.user.email.toLowerCase() !== normalizedEmail
+        ),
+        { user: sellerUser, password: data.password },
+      ];
+      setLocalAccounts(nextAccounts);
+      await AsyncStorage.setItem(
+        'uog_local_accounts',
+        JSON.stringify(nextAccounts)
+      );
     }
+
     return newSeller;
+  };
+
+  const updateSellerProfile = (
+    sellerId: string,
+    patch: Partial<SellerProfile>
+  ) => {
+    setSellers((prev) =>
+      prev.map((s) =>
+        s.id === sellerId
+          ? { ...s, ...patch, updatedAt: new Date().toISOString() }
+          : s
+      )
+    );
   };
 
   const toggleSellerOpen = (sellerId: string, nextOpen?: boolean) => {
@@ -486,13 +650,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     );
   };
 
-  const renewSellerSubscription = (sellerId: string, days = 30) => {
+  const renewSellerSubscription = (
+    sellerId: string,
+    days = 30,
+    plan?: 'Monthly' | 'Quarterly'
+  ) => {
     setSellers((prev) =>
       prev.map((s) => {
         if (s.id !== sellerId) return s;
         const baseMs = Math.max(Date.now(), new Date(s.subscriptionExpiry).getTime());
         return {
           ...s,
+          subscriptionPlan: plan || s.subscriptionPlan || 'Monthly',
           subscriptionExpiry: new Date(
             baseMs + days * 24 * 60 * 60 * 1000
           ).toISOString(),
@@ -630,6 +799,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         activeSeller,
         riders,
         registerSeller,
+        updateSellerProfile,
         toggleSellerOpen,
         approveSeller,
         renewSellerSubscription,
