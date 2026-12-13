@@ -24,8 +24,10 @@ type Food = {
   imageUrl?: string;
   rating?: number;
   category?: string;
+  sellerId?: string;
   sellerName?: string;
   sellerCampus?: string;
+  sellerDeliveryFee?: number;
   isNew?: boolean;
   isMostSold?: boolean;
   isPopular?: boolean;
@@ -58,12 +60,15 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
     setAdding(true);
     try {
       for (let i = 0; i < quantity; i++) {
-        await addToCart({
+        const added = await addToCart({
           foodId,
           name: food.name,
           price: food.price,
           imageUrl: food.imageUrl,
+          sellerId: food.sellerId,
+          sellerDeliveryFee: food.sellerDeliveryFee,
         });
+        if (!added) return;
       }
 
       Alert.alert('Added to Cart ✅', `${quantity} × ${food.name}`, [
@@ -90,9 +95,7 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
           {food.imageUrl ? (
             <Image source={{ uri: food.imageUrl }} style={styles.image} />
           ) : (
-            <View style={[styles.image, styles.imagePlaceholder]}>
-              <Ionicons name="fast-food-outline" size={64} color={COLORS.gray} />
-            </View>
+            <View style={[styles.image, styles.imagePlaceholder]} />
           )}
 
           <TouchableOpacity
@@ -122,9 +125,8 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
           </View>
 
           <View style={styles.ratingRow}>
-            <Ionicons name="star" size={16} color={COLORS.secondary} />
             <Text style={styles.ratingText}>
-              {Number(food.rating ?? 4.5).toFixed(1)}
+              Rating {Number(food.rating ?? 4.5).toFixed(1)}
             </Text>
             {!!food.category && (
               <>
@@ -145,7 +147,6 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
 
           {!!food.sellerName && (
             <View style={styles.sellerPill}>
-              <Ionicons name="storefront-outline" size={15} color={COLORS.primary} />
               <Text style={styles.sellerPillText}>
                 {food.sellerName}
                 {food.sellerCampus ? ` • ${food.sellerCampus} Campus` : ''}
@@ -159,7 +160,6 @@ const FoodDetailScreen = ({ route, navigation }: any) => {
           </Text>
 
           <View style={styles.unitPriceRow}>
-            <Ionicons name="pricetag-outline" size={16} color={COLORS.gray} />
             <PriceText
               amount={food.price}
               prefix="Unit price: "

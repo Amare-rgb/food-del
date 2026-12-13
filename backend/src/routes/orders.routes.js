@@ -20,7 +20,7 @@ router.get(
 router.get("/stats", requireRole("admin"), orderController.getStats);
 
 // ─── Create ───
-router.post("/", orderController.create);
+router.post("/", requireRole("customer"), orderController.create);
 
 // ─── Dynamic routes LAST ───
 router.get("/:id", orderController.getById);
@@ -28,19 +28,19 @@ router.get("/:id", orderController.getById);
 // 🛵 Couriers/Riders accept orders (admin can too, if needed)
 router.post(
   "/:id/accept",
-  requireRole("courier", "rider", "admin"),
+  requireRole("courier", "rider"),
   orderController.accept
 );
 
 // Status updates — Allow admin AND courier/rider to update status
 router.patch(
   "/:id/status",
-  requireRole("admin", "courier", "rider"),
+  requireRole("admin", "seller", "courier", "rider"),
   orderController.updateStatus
 );
 router.put(
   "/:id/status",
-  requireRole("admin", "courier", "rider"),
+  requireRole("admin", "seller", "courier", "rider"),
   orderController.updateStatus
 );
 

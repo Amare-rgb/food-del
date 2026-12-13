@@ -4,6 +4,7 @@ const express = require("express");
 const http = require("http");
 const cors = require("cors");
 const { Server } = require("socket.io");
+const rateLimit = require("express-rate-limit");
 
 const { prisma } = require("./src/lib/prisma");
 const { sendPush } = require("./src/utils/notifications");
@@ -15,9 +16,14 @@ const gpsRoutes = require("./src/routes/gps.routes");
 const categoryRoutes = require("./src/routes/category.routes");
 const foodRoutes = require("./src/routes/food.routes");
 const paymentRoutes = require("./src/routes/payment.routes"); // 💳 Chapa
+const sellerRoutes = require("./src/routes/seller.routes");
+const favoriteRoutes = require("./src/routes/favorite.routes");
 
 // ✅ The app only uses these 3 statuses (all exist in the OrderStatus enum)
-const VALID_ORDER_STATUSES = ["pending", "approved", "rejected"];
+const VALID_ORDER_STATUSES = [
+  "pending", "approved", "rejected", "preparing", "ready_for_pickup",
+  "picked_up", "on_the_way", "out_for_delivery", "delivered", "cancelled",
+];
 
 const STATUS_MESSAGES = {
   pending: "Order received ⏳",
@@ -31,9 +37,34 @@ const app = express();
 app.set("trust proxy", 1);
 
 // ---------- Global middleware ----------
-app.use(cors({ origin: "*" }));
+const allowedOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin) ||
+      (allowedOrigins.length === 0 && process.env.NODE_ENV !== "production")) {
+      return callback(null, true);
+    }
+    return callback(new Error("Origin is not allowed by CORS"));
+  },
+  credentials: true,
+}));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true })); // Chapa may post form-encoded data
+app.use("/api", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.API_RATE_LIMIT || 300),
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+}));
+app.use("/api/auth/login", rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.AUTH_RATE_LIMIT || 20),
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+}));
 
 // ---------- Request logger ----------
 app.use((req, _res, next) => {
@@ -59,6 +90,8 @@ app.get("/", (_req, res) => {
       foods: "/api/foods",
       gps: "/api/gps",
       payments: "/api/payments",
+      sellers: "/api/sellers",
+      favorites: "/api/favorites",
     },
   });
 });
@@ -91,6 +124,12 @@ console.log("   ✅ /api/foods");
 app.use("/api/payments", paymentRoutes);
 console.log("   ✅ /api/payments");
 
+app.use("/api/sellers", sellerRoutes);
+console.log("   ✅ /api/sellers");
+
+app.use("/api/favorites", favoriteRoutes);
+console.log("   ✅ /api/favorites");
+
 // ---------- 404 handler ----------
 app.use((req, res) => {
   console.log(`❌ 404: ${req.method} ${req.url}`);
@@ -99,8 +138,14 @@ app.use((req, res) => {
 
 // ---------- Error handler ----------
 app.use((err, _req, res, _next) => {
-  console.error("❌ Unhandled error:", err);
-  res.status(500).json({ error: "Internal server error" });
+  if (res.headersSent) return;
+  const status = Number.isInteger(err.status) ? err.status : 500;
+  if (status >= 500) console.error("❌ Unhandled error:", err);
+  res.status(status).json({
+    success: false,
+    message: status >= 500 ? "Internal server error" : err.message,
+    ...(err.details ? { errors: err.details } : {}),
+  });
 });
 
 // ---------- Config ----------
@@ -210,17 +255,48 @@ async function start() {
   // ─── HTTP + Socket.io ───
   const server = http.createServer(app);
   const io = new Server(server, {
-    cors: { origin: "*", methods: ["GET", "POST"] },
+    cors: { origin: allowedOrigins, methods: ["GET", "POST"] },
     pingTimeout: 30000,
   });
 
   app.set("io", io);
 
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (!token) return next(new Error("Authentication required"));
+    try {
+      const payload = require("jsonwebtoken").verify(token, process.env.JWT_SECRET);
+      if (!payload.id) return next(new Error("Invalid token"));
+      socket.data.user = { id: payload.id, role: payload.role };
+      next();
+    } catch {
+      next(new Error("Invalid token"));
+    }
+  });
+
   io.on("connection", (socket) => {
     console.log("🔌 Socket connected:", socket.id);
 
-    socket.on("join_order_room", ({ order_id } = {}) => {
+    socket.on("join_order_room", async ({ order_id } = {}) => {
       if (!order_id) return;
+      try {
+        const order = await prisma.order.findUnique({
+          where: { id: order_id },
+          include: { seller: { select: { userId: true } } },
+        });
+        const identity = socket.data.user;
+        if (!order || (
+          identity.role !== "admin" &&
+          order.customerId !== identity.id &&
+          order.courierId !== identity.id &&
+          order.seller?.userId !== identity.id
+        )) {
+          return socket.emit("socket_error", { error: "Not authorized for this order" });
+        }
+      } catch (error) {
+        console.error("join_order_room error:", error);
+        return socket.emit("socket_error", { error: "Could not join order room" });
+      }
       socket.join(`order_${order_id}`);
       console.log(`👤 Joined room order_${order_id}`);
     });
@@ -231,8 +307,9 @@ async function start() {
       console.log(`👋 Left room order_${order_id}`);
     });
 
-    socket.on("courier_online", async ({ courier_id } = {}) => {
-      if (!courier_id) return;
+    socket.on("courier_online", async () => {
+      const courier_id = socket.data.user.id;
+      if (!["courier", "rider"].includes(String(socket.data.user.role).toLowerCase())) return;
       socket.join(`courier_${courier_id}`);
       socket.data.courierId = courier_id;
 
@@ -251,7 +328,6 @@ async function start() {
 
     socket.on("update_location", async (payload = {}) => {
       const {
-        courier_id,
         order_id,
         latitude,
         longitude,
@@ -260,11 +336,22 @@ async function start() {
         accuracy = 0,
       } = payload;
 
-      if (!courier_id || latitude == null || longitude == null) {
+      const courier_id = socket.data.user.id;
+      if (!["courier", "rider"].includes(String(socket.data.user.role).toLowerCase()) ||
+        !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
         return socket.emit("gps_error", { error: "Missing required fields" });
       }
 
       try {
+        if (order_id) {
+          const assignedOrder = await prisma.order.findFirst({
+            where: { id: order_id, courierId: courier_id },
+          });
+          if (!assignedOrder) {
+            return socket.emit("gps_error", { error: "Order is not assigned to this rider" });
+          }
+        }
         await prisma.courierLocation.upsert({
           where: { courierId: courier_id },
           update: {
@@ -369,7 +456,6 @@ async function start() {
       const { order_id, status } = payload || {};
       if (!order_id || !status) return;
 
-      // ✅ Only pending / approved / rejected are allowed
       if (!VALID_ORDER_STATUSES.includes(status)) {
         return socket.emit("order_status_error", {
           error: `Invalid status "${status}". Allowed: ${VALID_ORDER_STATUSES.join(", ")}`,
@@ -377,20 +463,38 @@ async function start() {
       }
 
       try {
+        const role = String(socket.data.user.role).toLowerCase();
+        const existing = await prisma.order.findUnique({
+          where: { id: order_id },
+          include: { seller: { select: { userId: true } } },
+        });
+        if (!existing) {
+          return socket.emit("order_status_error", { error: "Order not found" });
+        }
+        const normalizedStatus = String(status).toLowerCase();
+        const isAdmin = role === "admin";
+        const isSeller = role === "seller" && existing.seller?.userId === socket.data.user.id;
+        const isRider = ["rider", "courier"].includes(role) && existing.courierId === socket.data.user.id;
+        const roleAllowed = isAdmin ||
+          (isSeller && ["preparing", "ready_for_pickup", "rejected"].includes(normalizedStatus)) ||
+          (isRider && ["picked_up", "on_the_way", "out_for_delivery", "delivered"].includes(normalizedStatus));
+        if (!roleAllowed) {
+          return socket.emit("order_status_error", { error: "Not authorized to update this order" });
+        }
         const order = await prisma.order.update({
           where: { id: order_id },
-          data: { status },
+          data: { status: normalizedStatus },
         });
 
         io.to(`order_${order_id}`).emit("order_status_changed", {
           order_id,
-          status,
+          status: normalizedStatus,
           timestamp: Date.now(),
         });
 
-        await sendPush(order.customerId, "Order Update", STATUS_MESSAGES[status], {
+        await sendPush(order.customerId, "Order Update", STATUS_MESSAGES[normalizedStatus] || `Order status: ${normalizedStatus}`, {
           order_id,
-          status,
+          status: normalizedStatus,
         });
       } catch (e) {
         console.error("Status update error:", e);

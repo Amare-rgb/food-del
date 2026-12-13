@@ -24,6 +24,9 @@ export const authService = {
     email?: string;
     phone?: string;
     avatarUrl?: string; // full Cloudinary HTTPS URL
+    campus?: string;
+    dormBlock?: string;
+    dormRoom?: string;
   }) => api.put("/auth/profile", data).then((r: any) => r.data),
 
   changePassword: (data: {
@@ -45,6 +48,9 @@ export const authService = {
     api
       .post("/auth/fcm-token", { token })
       .then((r: any) => r.data),
+
+  logout: (refreshToken: string | null) =>
+    api.post("/auth/logout", { refreshToken }).then((r: any) => r.data),
 };
 
 export default authService;

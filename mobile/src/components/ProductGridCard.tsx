@@ -42,9 +42,7 @@ const ProductGridCard: React.FC<Props> = ({
         {imgUri ? (
           <Image source={{ uri: imgUri }} style={styles.image} />
         ) : (
-          <View style={[styles.image, styles.placeholder]}>
-            <Ionicons name="fast-food-outline" size={28} color={UOG_THEME.textMuted} />
-          </View>
+          <View style={[styles.image, styles.placeholder]} />
         )}
 
         {item.isNew ? (

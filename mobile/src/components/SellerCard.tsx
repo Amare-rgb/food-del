@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import PriceText from './PriceText';
 import { UOG_THEME } from '../data/campusData';
 import type { SellerProfile } from '../types/types';
@@ -20,9 +19,7 @@ const SellerCard: React.FC<Props> = ({ item, onPress }) => (
       {item.imageUrl ? (
         <Image source={{ uri: item.imageUrl }} style={styles.image} />
       ) : (
-        <View style={[styles.image, styles.placeholder]}>
-          <Ionicons name="storefront-outline" size={30} color={UOG_THEME.textMuted} />
-        </View>
+        <View style={[styles.image, styles.placeholder]} />
       )}
       <View
         style={[
@@ -49,10 +46,7 @@ const SellerCard: React.FC<Props> = ({ item, onPress }) => (
         {item.campus} • {item.category}
       </Text>
       <View style={styles.footer}>
-        <View style={styles.ratingRow}>
-          <Ionicons name="star" size={13} color={UOG_THEME.amber} />
-          <Text style={styles.ratingVal}>{(item.rating ?? 4.7).toFixed(1)}</Text>
-        </View>
+        <Text style={styles.ratingVal}>Rating {(item.rating ?? 4.7).toFixed(1)}</Text>
         <PriceText amount={item.deliveryFee ?? 15} prefix="Fee: " style={styles.feeText} />
       </View>
     </View>
@@ -97,7 +91,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 8,
   },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   ratingVal: { fontSize: 12, fontWeight: '700', color: UOG_THEME.textDark },
   feeText: { fontSize: 12, fontWeight: '600', color: UOG_THEME.green },
 });

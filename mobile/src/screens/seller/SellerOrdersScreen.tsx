@@ -130,7 +130,6 @@ const SellerOrdersScreen = () => {
 
         <View style={styles.locationRow}>
           <View style={styles.locationChip}>
-            <Ionicons name="location" size={14} color={UOG_THEME.green} />
             <Text style={styles.locationText} numberOfLines={1}>
               {item.deliveryAddr ||
                 `${item.campus || 'UoG'} Campus • ${item.dormBlock || ''} ${item.dormRoom || ''}`}
@@ -163,7 +162,6 @@ const SellerOrdersScreen = () => {
 
         {item.notes ? (
           <View style={styles.notesBox}>
-            <Ionicons name="chatbubble-ellipses-outline" size={13} color="#B45309" />
             <Text style={styles.notesText}>{item.notes}</Text>
           </View>
         ) : null}
@@ -200,7 +198,7 @@ const SellerOrdersScreen = () => {
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.acceptBtn}
-                  onPress={() => updateCampusOrderStatus(item.id, 'preparing')}
+                  onPress={() => void updateCampusOrderStatus(item.id, 'preparing')}
                 >
                   <Text style={styles.acceptText}>Accept Order</Text>
                 </TouchableOpacity>
@@ -209,11 +207,8 @@ const SellerOrdersScreen = () => {
             {(statusKey === 'preparing' || statusKey === 'approved') && (
               <TouchableOpacity
                 style={styles.readyBtn}
-                onPress={() =>
-                  updateCampusOrderStatus(item.id, 'ready_for_pickup')
-                }
+                onPress={() => void updateCampusOrderStatus(item.id, 'ready_for_pickup')}
               >
-                <Ionicons name="checkmark-circle" size={16} color="#1F2937" />
                 <Text style={styles.readyText}>Ready for Pickup</Text>
               </TouchableOpacity>
             )}
@@ -284,7 +279,6 @@ const SellerOrdersScreen = () => {
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="bag-handle-outline" size={40} color={UOG_THEME.textMuted} />
             <Text style={styles.emptyText}>No orders in "{filter}"</Text>
           </View>
         }
@@ -312,9 +306,9 @@ const SellerOrdersScreen = () => {
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.modalDelete}
-                onPress={() => {
+                onPress={async () => {
                   if (confirmReject) {
-                    updateCampusOrderStatus(confirmReject.id, 'rejected');
+                    await updateCampusOrderStatus(confirmReject.id, 'rejected');
                   }
                   setConfirmReject(null);
                 }}

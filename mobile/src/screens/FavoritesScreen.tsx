@@ -36,12 +36,15 @@ const FavoritesScreen = ({ navigation }: any) => {
   const handleAddToCart = async (item: CartItem) => {
     try {
       // ✅ use imageUrl (schema-aligned)
-      await addToCart({
+      const added = await addToCart({
         foodId: item.foodId,
         name: item.name,
         price: item.price,
         imageUrl: item.imageUrl, // ✅
+        sellerId: item.sellerId,
+        sellerDeliveryFee: item.sellerDeliveryFee,
       });
+      if (!added) return;
       Alert.alert('Added ✅', `${item.name} added to cart`);
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to add to cart');
@@ -58,13 +61,7 @@ const FavoritesScreen = ({ navigation }: any) => {
         {item.imageUrl ? (
           <Image source={{ uri: item.imageUrl }} style={styles.image} />
         ) : (
-          <View style={[styles.image, styles.imagePlaceholder]}>
-            <Ionicons
-              name="fast-food-outline"
-              size={28}
-              color={COLORS.gray}
-            />
-          </View>
+          <View style={[styles.image, styles.imagePlaceholder]} />
         )}
         <View style={styles.info}>
           <Text style={styles.name} numberOfLines={1}>
@@ -103,7 +100,6 @@ const FavoritesScreen = ({ navigation }: any) => {
 
       {favorites.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Ionicons name="heart-outline" size={80} color={COLORS.gray} />
           <Text style={styles.emptyTitle}>No favorites yet</Text>
           <Text style={styles.emptyText}>
             Tap the heart on any dish to save it

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,15 +10,18 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 
 import { useApp } from '../../context/AppContext';
 import { formatPrice } from '../../utils/format';
 import { UOG_THEME } from '../../data/campusData';
 import SlideToCompleteButton from '../../components/SlideToCompleteButton';
+import { riderService } from '../../services/rider.service';
 
 const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
   const { campusOrders, updateCampusOrderStatus } = useApp();
   const [notice, setNotice] = useState<string | null>(null);
+  const [locationStatus, setLocationStatus] = useState('GPS sharing is not active.');
 
   const activeOrder = useMemo(() => {
     const targetId = route?.params?.orderId;
@@ -33,6 +36,70 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
       }) || null
     );
   }, [campusOrders, route?.params?.orderId]);
+
+  useEffect(() => {
+    if (!activeOrder) return;
+    if (!activeOrder.courierId) {
+      setLocationStatus('Accept the order to enable GPS sharing.');
+      return;
+    }
+    const status = String(activeOrder.status).toLowerCase();
+    if (!['ready_for_pickup', 'picked_up', 'on_the_way', 'out_for_delivery'].includes(status)) {
+      setLocationStatus('GPS sharing is not active for this order.');
+      return;
+    }
+
+    let mounted = true;
+    let subscription: Location.LocationSubscription | null = null;
+
+    const startLocationUpdates = async () => {
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status !== 'granted') {
+          if (mounted) {
+            setLocationStatus('Location permission denied. Enable it to share delivery progress.');
+          }
+          return;
+        }
+
+        subscription = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 15000,
+            distanceInterval: 20,
+          },
+          async ({ coords }) => {
+            try {
+              await riderService.updateLocation({
+                lat: coords.latitude,
+                lng: coords.longitude,
+                heading: coords.heading ?? 0,
+                speed: coords.speed ?? 0,
+                accuracy: coords.accuracy ?? 0,
+                orderId: activeOrder.id,
+              });
+              if (mounted) setLocationStatus('Live location is being shared.');
+            } catch (error) {
+              console.error('Rider location update failed:', error);
+              if (mounted) {
+                setLocationStatus('Could not send GPS location. Check your connection.');
+              }
+            }
+          }
+        );
+        if (mounted) setLocationStatus('Waiting for GPS location…');
+      } catch (error) {
+        console.error('Could not start rider location updates:', error);
+        if (mounted) setLocationStatus('Could not start GPS sharing.');
+      }
+    };
+
+    startLocationUpdates();
+    return () => {
+      mounted = false;
+      subscription?.remove();
+    };
+  }, [activeOrder?.courierId, activeOrder?.id, activeOrder?.status]);
 
   const handleContact = async (type: 'tel' | 'sms', phone?: string) => {
     if (!phone) return setNotice('Phone number unavailable.');
@@ -81,8 +148,8 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Active Campus Route</Text>
         <View style={styles.etaBadge}>
-          <Ionicons name="time-outline" size={14} color={UOG_THEME.green} />
-          <Text style={styles.etaText}>~12 mins</Text>
+          <Ionicons name="navigate-outline" size={14} color={UOG_THEME.green} />
+          <Text style={styles.etaText}>GPS</Text>
         </View>
       </View>
 
@@ -102,7 +169,7 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
 
             <View style={styles.dashedConnector}>
               <Ionicons name="bicycle" size={22} color={UOG_THEME.gold} />
-              <Text style={styles.routeDist}>UoG Campus Shortcut • 0.8 km</Text>
+              <Text style={styles.routeDist}>{locationStatus}</Text>
             </View>
 
             <View style={[styles.mapPinCard, { backgroundColor: UOG_THEME.amber }]}>
@@ -128,7 +195,7 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
           </Text>
           <Text style={styles.addrText}>
             {activeOrder.deliveryAddr ||
-              `${activeOrder.campus || 'Tewodros'} Campus, ${activeOrder.dormBlock || 'Block'} Room ${activeOrder.dormRoom || ''}`}
+              `${activeOrder.campus || 'Campus'}, ${activeOrder.dormBlock || 'Block'} Room ${activeOrder.dormRoom || ''}`}
           </Text>
           <View style={styles.contactRow}>
             <TouchableOpacity
@@ -165,9 +232,11 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
         </View>
 
         <SlideToCompleteButton
-          onComplete={() => {
-            updateCampusOrderStatus(activeOrder.id, 'delivered');
-            setNotice(`Order #${activeOrder.id} delivered! Earned ${formatPrice(fee)}.`);
+          onComplete={async () => {
+            const updated = await updateCampusOrderStatus(activeOrder.id, 'delivered');
+            if (updated) {
+              setNotice(`Order #${activeOrder.id} delivered! Earned ${formatPrice(fee)}.`);
+            }
           }}
         />
       </ScrollView>

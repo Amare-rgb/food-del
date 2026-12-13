@@ -19,7 +19,6 @@ import CampusLocationModal from '../components/CampusLocationModal';
 import GuestLoginModal from '../components/GuestLoginModal';
 
 interface MenuRowProps {
-  icon: keyof typeof Ionicons.glyphMap;
   label: string;
   subtitle?: string;
   badgeText?: string;
@@ -28,7 +27,6 @@ interface MenuRowProps {
 }
 
 const MenuRow: React.FC<MenuRowProps> = ({
-  icon,
   label,
   subtitle,
   badgeText,
@@ -36,18 +34,6 @@ const MenuRow: React.FC<MenuRowProps> = ({
   onPress,
 }) => (
   <TouchableOpacity style={styles.menuItem} onPress={onPress} activeOpacity={0.75}>
-    <View
-      style={[
-        styles.menuIcon,
-        danger && { backgroundColor: '#FEE2E2' },
-      ]}
-    >
-      <Ionicons
-        name={icon}
-        size={20}
-        color={danger ? '#DC2626' : UOG_THEME.green}
-      />
-    </View>
     <View style={{ flex: 1 }}>
       <Text style={[styles.menuLabel, danger && { color: '#DC2626' }]}>{label}</Text>
       {subtitle ? <Text style={styles.menuSub}>{subtitle}</Text> : null}
@@ -176,7 +162,6 @@ const ProfileScreen = ({ navigation }: any) => {
               <Text style={styles.name}>{user.name}</Text>
               <Text style={styles.subText}>{user.email}</Text>
               <View style={styles.campusBadge}>
-                <Ionicons name="school" size={14} color={UOG_THEME.green} />
                 <Text style={styles.campusBadgeText}>{dormSummary}</Text>
               </View>
             </React.Fragment>
@@ -186,28 +171,24 @@ const ProfileScreen = ({ navigation }: any) => {
         {/* ─── Menu List ─── */}
         <View style={styles.menuCard}>
           <MenuRow
-            icon="location-outline"
             label="Campus & Dorm Location"
             subtitle={dormSummary}
             onPress={() => setCampusModalVisible(true)}
           />
           <View style={styles.divider} />
           <MenuRow
-            icon="receipt-outline"
             label="Orders"
             subtitle={isGuest ? 'Sign in to view orders' : 'Track active & past deliveries'}
             onPress={handleOrdersPress}
           />
           <View style={styles.divider} />
           <MenuRow
-            icon="heart-outline"
             label="Liked"
             subtitle="Favorite foods & lounges"
             onPress={() => navigation.navigate('Favorites')}
           />
           <View style={styles.divider} />
           <MenuRow
-            icon="storefront-outline"
             label="Become a Seller"
             subtitle="Open your UoG lounge or campus shop"
             badgeText="Earn"
@@ -217,7 +198,6 @@ const ProfileScreen = ({ navigation }: any) => {
             <React.Fragment>
               <View style={styles.divider} />
               <MenuRow
-                icon="swap-horizontal-outline"
                 label="Switch to Seller Dashboard"
                 subtitle="Manage lounge orders, menu & subscription"
                 onPress={() => setIsCustomerView(false)}
@@ -228,14 +208,12 @@ const ProfileScreen = ({ navigation }: any) => {
 
         <View style={styles.menuCard}>
           <MenuRow
-            icon="settings-outline"
             label="Settings"
             subtitle={isGuest ? 'App preferences' : 'Edit profile & preferences'}
             onPress={handleSettings}
           />
           <View style={styles.divider} />
           <MenuRow
-            icon="information-circle-outline"
             label="About App"
             subtitle="UoG Campus Delivery v1.0"
             onPress={handleAbout}
@@ -244,7 +222,6 @@ const ProfileScreen = ({ navigation }: any) => {
             <React.Fragment>
               <View style={styles.divider} />
               <MenuRow
-                icon="log-out-outline"
                 label="Sign Out"
                 danger
                 onPress={handleLogout}
@@ -369,14 +346,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 14,
     gap: 12,
-  },
-  menuIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: UOG_THEME.greenLight,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   menuLabel: { fontSize: 15, fontWeight: '600', color: UOG_THEME.textDark },
   menuSub: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2 },

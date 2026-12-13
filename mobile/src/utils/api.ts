@@ -1,7 +1,7 @@
 import axios, { AxiosRequestConfig } from "axios";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
+import { tokenStorage } from "./tokenStorage";
 
 // ═══════════════════════════════════════════════════════════
 // 🌐 API URL — Production + Dev
@@ -11,6 +11,10 @@ const PRODUCTION_API_URL = "https://food-del-backend.fly.dev/api";
 const API_PORT = 4000;
 
 const getBaseUrl = (): string => {
+  const publicApiUrl = process.env.EXPO_PUBLIC_API_URL;
+  if (publicApiUrl) {
+    return `${publicApiUrl.replace(/\/+$/, "").replace(/\/api$/i, "")}/api`;
+  }
   const override =
     Constants.expoConfig?.extra?.apiUrl ??
     (Constants as any).manifest?.extra?.apiUrl;
@@ -63,7 +67,7 @@ const api = axios.create({
 api.interceptors.request.use(
   async (config) => {
     try {
-      const token = await AsyncStorage.getItem("token");
+      const token = await tokenStorage.getAccessToken();
       if (token) {
         config.headers = config.headers || ({} as any);
         (config.headers as any).Authorization = `Bearer ${token}`;
@@ -107,19 +111,59 @@ api.interceptors.request.use(
 );
 
 // ─── Response interceptor ───
+let refreshRequest: Promise<string | null> | null = null;
+
 api.interceptors.response.use(
   (response) => {
     console.log(`✅ [API] ${response.status} ${response.config.url}`);
     return response;
   },
   async (error) => {
+    const originalRequest = error.config as
+      | (typeof error.config & { _retry?: boolean })
+      | undefined;
+    if (
+      error.response?.status === 401 &&
+      originalRequest &&
+      !originalRequest._retry &&
+      !String(originalRequest.url || "").includes("/auth/refresh") &&
+      !String(originalRequest.url || "").includes("/auth/login")
+    ) {
+      originalRequest._retry = true;
+      try {
+        if (!refreshRequest) {
+          refreshRequest = (async () => {
+            const refreshToken = await tokenStorage.getRefreshToken();
+            if (!refreshToken) return null;
+            const response = await axios.post(`${API_URL}/auth/refresh`, { refreshToken });
+            const data = response.data;
+            if (!data?.token || !data?.refreshToken) {
+              throw new Error("Refresh endpoint returned an invalid token response");
+            }
+            await tokenStorage.setTokens(data.token, data.refreshToken);
+            return data.token as string;
+          })();
+        }
+        const token = await refreshRequest;
+        if (token) {
+          originalRequest.headers.set("Authorization", `Bearer ${token}`);
+          return api(originalRequest);
+        }
+        await tokenStorage.clear();
+      } catch (refreshError) {
+        await tokenStorage.clear();
+        return Promise.reject(refreshError);
+      } finally {
+        refreshRequest = null;
+      }
+    }
     if (error.response) {
       console.log(
         `❌ [API] Server ${error.response.status}:`,
         error.response.data
       );
       if (error.response.status === 401) {
-        await AsyncStorage.multiRemove(["token", "user"]);
+        await tokenStorage.clear();
       }
     } else if (error.request) {
       console.log("❌ [API] Network Error — no response from server");
@@ -190,6 +234,9 @@ export const ENDPOINTS = {
   AVATAR: "/auth/avatar",
   FCM_TOKEN: "/auth/fcm-token",
   FOODS: "/foods",
+  MARKETPLACE_PRODUCTS: "/sellers/products",
+  SELLERS: "/sellers",
+  FAVORITES: "/favorites",
   CATEGORIES: "/categories",
   MY_ORDERS: "/orders/my",
   ALL_ORDERS: "/orders/all",

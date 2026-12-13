@@ -11,11 +11,13 @@ router.post("/signup", authController.signup);
 router.post("/register", authController.signup); // Alias
 router.post("/register-seller", authController.registerSeller);
 router.post("/login", authController.login);
+router.post("/refresh", authController.refresh);
 
 // ═══════════════════════════════════════════
 // AUTHENTICATED
 // ═══════════════════════════════════════════
 router.get("/me", authenticate, authController.me);
+router.post("/logout", authenticate, authController.logout);
 router.put("/me", authenticate, authController.updateProfile);
 router.put("/profile", authenticate, authController.updateProfile);
 router.put("/password", authenticate, authController.changePassword);
@@ -35,6 +37,7 @@ router.post("/fcm-token", authenticate, authController.saveFcmToken);
 // ADMIN ONLY
 // ═══════════════════════════════════════════
 router.get("/users", authenticate, requireRole("admin"), authController.getAllUsers);
+router.post("/riders", authenticate, requireRole("admin"), authController.createRider);
 router.put("/users/:id/role", authenticate, requireRole("admin"), authController.updateUserRole);
 router.delete("/users/:id", authenticate, requireRole("admin"), authController.deleteUser);
 

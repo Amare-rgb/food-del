@@ -1,5 +1,6 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
 const { z } = require("zod");
 const { prisma } = require("../lib/prisma");
 
@@ -24,6 +25,9 @@ const updateProfileSchema = z.object({
   email: z.string().email().optional(),
   phone: z.string().optional(),
   avatarUrl: z.string().url().optional(),
+  campus: z.string().trim().max(80).optional(),
+  dormBlock: z.string().trim().max(40).optional(),
+  dormRoom: z.string().trim().max(40).optional(),
 });
 
 const changePasswordSchema = z.object({
@@ -35,10 +39,38 @@ const changePasswordSchema = z.object({
 // HELPERS
 // ═══════════════════════════════════════════
 
-const signToken = (user) =>
-  jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, {
-    expiresIn: "30d",
+const hashToken = (token) =>
+  crypto.createHash("sha256").update(token).digest("hex");
+
+const refreshSecret = () => {
+  if (process.env.JWT_REFRESH_SECRET) return process.env.JWT_REFRESH_SECRET;
+  if (process.env.NODE_ENV !== "production" && process.env.JWT_SECRET) {
+    return process.env.JWT_SECRET;
+  }
+  throw new Error("JWT_REFRESH_SECRET must be configured");
+};
+
+const issueTokens = async (user, client = prisma) => {
+  const accessToken = jwt.sign(
+    { id: user.id, role: user.role },
+    process.env.JWT_SECRET,
+    { expiresIn: process.env.JWT_ACCESS_TTL || "15m" }
+  );
+  const refreshToken = jwt.sign(
+    { id: user.id, type: "refresh" },
+    refreshSecret(),
+    { expiresIn: process.env.JWT_REFRESH_TTL || "30d" }
+  );
+  const payload = jwt.decode(refreshToken);
+  await client.refreshToken.create({
+    data: {
+      userId: user.id,
+      tokenHash: hashToken(refreshToken),
+      expiresAt: new Date(payload.exp * 1000),
+    },
   });
+  return { token: accessToken, refreshToken };
+};
 
 const sanitize = (user) => ({
   id: user.id,
@@ -48,6 +80,14 @@ const sanitize = (user) => ({
   phone: user.phone,
   role: user.role,
   avatarUrl: user.avatarUrl || null,
+  campus: user.campus || null,
+  dormBlock: user.dormBlock || null,
+  dormRoom: user.dormRoom || null,
+  staffOrStudentId: user.staffOrStudentId || null,
+  sellerProfile: user.sellerProfile ? {
+    ...user.sellerProfile,
+    subscriptionExpiry: user.sellerProfile.subscriptionExpiry.toISOString(),
+  } : undefined,
   createdAt: user.createdAt,
 });
 
@@ -87,11 +127,11 @@ const createUserWithRole = async (req, res, targetRole) => {
       },
     });
 
-    const token = signToken(user);
+    const tokens = await issueTokens(user);
 
     res.status(201).json({
       success: true,
-      token,
+      ...tokens,
       user: sanitize(user),
     });
   } catch (e) {
@@ -128,6 +168,7 @@ exports.login = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
+      include: { sellerProfile: true },
     });
 
     if (!user) {
@@ -143,11 +184,11 @@ exports.login = async (req, res) => {
         .json({ success: false, message: "Invalid credentials" });
     }
 
-    const token = signToken(user);
+    const tokens = await issueTokens(user);
 
     res.json({
       success: true,
-      token,
+      ...tokens,
       user: sanitize(user),
     });
   } catch (e) {
@@ -163,6 +204,7 @@ exports.me = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
+      include: { sellerProfile: true },
     });
 
     if (!user) {
@@ -175,6 +217,54 @@ exports.me = async (req, res) => {
   } catch (e) {
     console.error("Me error:", e);
     res.status(500).json({ success: false, message: e.message });
+  }
+};
+
+exports.refresh = async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body;
+    if (typeof refreshToken !== "string" || !refreshToken) {
+      return res.status(400).json({ success: false, message: "Refresh token is required" });
+    }
+    const payload = jwt.verify(refreshToken, refreshSecret());
+    if (payload.type !== "refresh" || !payload.id) {
+      return res.status(401).json({ success: false, message: "Invalid refresh token" });
+    }
+    const stored = await prisma.refreshToken.findUnique({
+      where: { tokenHash: hashToken(refreshToken) },
+      include: { user: { include: { sellerProfile: true } } },
+    });
+    if (!stored || stored.revokedAt || stored.expiresAt <= new Date()) {
+      return res.status(401).json({ success: false, message: "Refresh token is no longer valid" });
+    }
+    const tokens = await prisma.$transaction(async (tx) => {
+      await tx.refreshToken.update({
+        where: { id: stored.id },
+        data: { revokedAt: new Date() },
+      });
+      return issueTokens(stored.user, tx);
+    });
+    res.json({ success: true, ...tokens, user: sanitize(stored.user) });
+  } catch (error) {
+    if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") {
+      return res.status(401).json({ success: false, message: "Invalid refresh token" });
+    }
+    next(error);
+  }
+};
+
+exports.logout = async (req, res, next) => {
+  try {
+    const { refreshToken } = req.body || {};
+    if (refreshToken) {
+      await prisma.refreshToken.updateMany({
+        where: { userId: req.user.id, tokenHash: hashToken(refreshToken), revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -191,7 +281,7 @@ exports.updateProfile = async (req, res) => {
     });
   }
 
-  const { name, email, phone, avatarUrl } = parsed.data;
+  const { name, email, phone, avatarUrl, campus, dormBlock, dormRoom } = parsed.data;
 
   try {
     if (email) {
@@ -213,6 +303,9 @@ exports.updateProfile = async (req, res) => {
         ...(email !== undefined && { email: email.toLowerCase().trim() }),
         ...(phone !== undefined && { phone }),
         ...(avatarUrl !== undefined && { avatarUrl }), 
+        ...(campus !== undefined && { campus }),
+        ...(dormBlock !== undefined && { dormBlock }),
+        ...(dormRoom !== undefined && { dormRoom }),
       },
     });
 
@@ -452,3 +545,41 @@ exports.deleteUser = async (req, res) => {
     res.status(500).json({ success: false, message: e.message });
   }
 };
+
+exports.createRider = async (req, res, next) => {
+  try {
+    const schema = z.object({
+      name: z.string().trim().min(2).max(60),
+      phone: z.string().trim().min(7).max(30),
+      staffOrStudentId: z.string().trim().min(2).max(40),
+      campus: z.string().trim().min(2).max(80),
+      password: z.string().min(8).max(72),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: "Invalid input", errors: parsed.error.flatten() });
+    }
+    const { name, phone, staffOrStudentId, campus, password } = parsed.data;
+    const email = `${staffOrStudentId.toLowerCase().replace(/[^a-z0-9]/g, "")}@uog.edu.et`;
+    const user = await prisma.user.create({
+      data: {
+        name,
+        email,
+        phone,
+        staffOrStudentId,
+        campus,
+        role: "rider",
+        password: await bcrypt.hash(password, 12),
+      },
+    });
+    res.status(201).json({ success: true, data: sanitize(user) });
+  } catch (error) {
+    if (error.code === "P2002") {
+      return res.status(409).json({ success: false, message: "Rider ID or email is already registered" });
+    }
+    next(error);
+  }
+};
+
+exports.issueSession = issueTokens;
+exports.sanitizeUser = sanitize;

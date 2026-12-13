@@ -10,6 +10,7 @@ import {
   TextInput,
   RefreshControl,
   Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -99,6 +100,8 @@ const HomeScreen = ({ navigation }: any) => {
 
   const [backendProducts, setBackendProducts] = useState<Product[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [notifModalVisible, setNotifModalVisible] = useState(false);
 
@@ -109,9 +112,8 @@ const HomeScreen = ({ navigation }: any) => {
 
   const fetchPopularMarket = useCallback(async () => {
     try {
-      const res = await apiClient.get<any>(ENDPOINTS.FOODS);
+      const res = await apiClient.get<any>(ENDPOINTS.MARKETPLACE_PRODUCTS);
       const list = toList(res, 'foods');
-      if (list.length === 0) return;
 
       const activeList = sellers.filter((s) => isSellerVisible(s));
       const mapped: Product[] = list.map((f: any, idx: number) => {
@@ -121,9 +123,10 @@ const HomeScreen = ({ navigation }: any) => {
         return {
           id: String(f.id || f._id),
           _id: String(f._id || f.id),
-          sellerId: assignedSeller?.id || 'seller-tewodros-lounge',
-          sellerName: f.sellerName || assignedSeller?.businessName || 'Tewodros Lounge',
-          sellerCampus: f.sellerCampus || assignedSeller?.campus || 'Tewodros',
+          sellerId: f.sellerId || assignedSeller?.id || '',
+          sellerName: f.sellerName || assignedSeller?.businessName || 'Campus Seller',
+          sellerCampus: f.sellerCampus || f.campus || assignedSeller?.campus || '',
+          sellerDeliveryFee: Number(f.sellerDeliveryFee ?? 0),
           name: f.name,
           description: f.description,
           price: Number(f.price || 0),
@@ -133,14 +136,17 @@ const HomeScreen = ({ navigation }: any) => {
           isNew: Boolean(f.isNew),
           isPopular: Boolean(f.isPopular),
           isMostSold: Boolean(f.isMostSold),
-          rating: Number(f.rating ?? 4.6),
+          rating: Number(f.rating ?? 0),
         };
       });
       setBackendProducts(mapped);
-    } catch {
-      // Fall back silently to active campus lounges/shops catalog
+      setFeedError(null);
+    } catch (error) {
+      console.error('Marketplace load error:', error);
+      setFeedError('Could not load marketplace products. Pull to retry.');
     } finally {
       setIsRefreshing(false);
+      setFeedLoading(false);
     }
   }, [sellers]);
 
@@ -390,16 +396,23 @@ const HomeScreen = ({ navigation }: any) => {
 
         {/* ─── Popular Market within Home ─── */}
         <View style={styles.sectionHeader}>
-          <View style={styles.popularTitleRow}>
-            <Ionicons name="flame" size={19} color={UOG_THEME.amber} />
-            <Text style={styles.sectionTitle}>
-              {isSearching ? 'Matching Market Items' : 'Popular Market'}
-            </Text>
-          </View>
+          <Text style={styles.sectionTitle}>
+            {isSearching ? 'Matching Market Items' : 'Popular Market'}
+          </Text>
           <Text style={styles.sectionCount}>
             {popularMarketProducts.length} items
           </Text>
         </View>
+
+        {feedError ? (
+          <TouchableOpacity
+            style={[styles.emptyCard, { width: '100%' }]}
+            onPress={onRefresh}
+            accessibilityRole="button"
+          >
+            <Text style={styles.emptyText}>{feedError}</Text>
+          </TouchableOpacity>
+        ) : null}
 
         <View style={styles.grid}>
           {popularMarketProducts.length > 0 ? (
@@ -423,6 +436,8 @@ const HomeScreen = ({ navigation }: any) => {
                       name: item.name,
                       price: item.price,
                       imageUrl: item.imageUrl || item.image,
+                      sellerId: item.sellerId,
+                      sellerDeliveryFee: item.sellerDeliveryFee,
                     })
                   }
                 />
@@ -430,7 +445,15 @@ const HomeScreen = ({ navigation }: any) => {
             ))
           ) : (
             <View style={[styles.emptyCard, { width: '100%' }]}>
-              <Text style={styles.emptyText}>No popular market items match your filter.</Text>
+              {feedLoading ? (
+                <ActivityIndicator color={UOG_THEME.green} />
+              ) : (
+                <Text style={styles.emptyText}>
+                  {query
+                    ? 'No marketplace items match your filter.'
+                    : 'No marketplace products are available yet.'}
+                </Text>
+              )}
             </View>
           )}
         </View>
@@ -452,13 +475,11 @@ const HomeScreen = ({ navigation }: any) => {
               </TouchableOpacity>
             </View>
             <View style={styles.notifItem}>
-              <Ionicons name="checkmark-circle" size={20} color={UOG_THEME.green} />
               <Text style={styles.notifText}>
                 {visibleSellers.length} verified lounges & shops are active across Tewodros, Maraki, and Atse Fasil campuses.
               </Text>
             </View>
             <View style={styles.notifItem}>
-              <Ionicons name="cart" size={20} color={UOG_THEME.amber} />
               <Text style={styles.notifText}>
                 Tap the cart icon on any item to add it straight to your cart, or tap a campus to browse its lounges and shops.
               </Text>

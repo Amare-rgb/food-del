@@ -61,9 +61,7 @@ const SellerProductsScreen = ({ navigation }: any) => {
         {item.imageUrl ? (
           <Image source={{ uri: item.imageUrl }} style={styles.thumb} />
         ) : (
-          <View style={[styles.thumb, styles.thumbFallback]}>
-            <Ionicons name="fast-food-outline" size={24} color={UOG_THEME.textMuted} />
-          </View>
+          <View style={[styles.thumb, styles.thumbFallback]} />
         )}
         {!item.inStock && (
           <View style={styles.outOverlay}>
@@ -223,7 +221,6 @@ const SellerProductsScreen = ({ navigation }: any) => {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="pricetags-outline" size={38} color={UOG_THEME.textMuted} />
             <Text style={styles.emptyText}>
               No matching products. Tap "Add Item" to create one.
             </Text>

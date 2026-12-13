@@ -164,9 +164,7 @@ const OrdersScreen = ({ navigation }: any) => {
           {imageUri ? (
             <Image source={{ uri: imageUri }} style={styles.orderImage} />
           ) : (
-            <View style={[styles.iconCircle, { backgroundColor: color + '20' }]}>
-              <Ionicons name="fast-food" size={22} color={color} />
-            </View>
+            <View style={[styles.orderImage, { backgroundColor: color + '20' }]} />
           )}
           
           <View style={{ flex: 1, marginLeft: SIZES.md }}>
@@ -229,7 +227,6 @@ const OrdersScreen = ({ navigation }: any) => {
           <Text style={styles.headerTitle}>My Orders</Text>
         </View>
         <View style={styles.emptyContainer}>
-          <Ionicons name="receipt-outline" size={80} color={COLORS.gray} />
           <Text style={styles.emptyTitle}>No orders yet</Text>
           <Text style={styles.emptyText}>Your orders will appear here</Text>
           <TouchableOpacity
@@ -292,33 +289,18 @@ const OrdersScreen = ({ navigation }: any) => {
                   <Text style={styles.modalId}>#{getId(selected)}</Text>
 
                   <View style={styles.infoRow}>
-                    <Ionicons
-                      name="fast-food-outline"
-                      size={16}
-                      color={COLORS.gray}
-                    />
                     <Text style={styles.infoText} numberOfLines={2}>
                       {buildItemsSummary(selected)}
                     </Text>
                   </View>
 
                   <View style={styles.infoRow}>
-                    <Ionicons
-                      name="calendar-outline"
-                      size={16}
-                      color={COLORS.gray}
-                    />
                     <Text style={styles.infoText}>
                       {formatDate(selected.createdAt)}
                     </Text>
                   </View>
 
                   <View style={styles.infoRow}>
-                    <Ionicons
-                      name="time-outline"
-                      size={16}
-                      color={COLORS.gray}
-                    />
                     <Text style={[styles.infoText, { color: selectedColor }]}>
                       Status: {selectedLabel}
                     </Text>
@@ -326,11 +308,6 @@ const OrdersScreen = ({ navigation }: any) => {
 
                   {!!selected.deliveryAddr && (
                     <View style={styles.infoRow}>
-                      <Ionicons
-                        name="location-outline"
-                        size={16}
-                        color={COLORS.gray}
-                      />
                       <Text style={styles.infoText} numberOfLines={2}>
                         {selected.deliveryAddr}
                       </Text>
@@ -357,13 +334,7 @@ const OrdersScreen = ({ navigation }: any) => {
                                 styles.itemImage,
                                 styles.imagePlaceholder,
                               ]}
-                            >
-                              <Ionicons
-                                name="fast-food-outline"
-                                size={20}
-                                color={COLORS.gray}
-                              />
-                            </View>
+                            />
                           )}
                         </View>
 

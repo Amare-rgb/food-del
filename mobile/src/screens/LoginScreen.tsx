@@ -191,7 +191,6 @@ const LoginScreen = ({ route, navigation }: any) => {
           {/* Name (register only) */}
           {!isLogin && (
             <View style={styles.inputContainer}>
-              <Ionicons name="person-outline" size={20} color={COLORS.gray} />
               <TextInput
                 style={styles.input}
                 placeholder="Full Name"
@@ -207,7 +206,6 @@ const LoginScreen = ({ route, navigation }: any) => {
           {/* Phone (register only) */}
           {!isLogin && (
             <View style={styles.inputContainer}>
-              <Ionicons name="call-outline" size={20} color={COLORS.gray} />
               <TextInput
                 style={styles.input}
                 placeholder="Phone (optional)"
@@ -222,7 +220,6 @@ const LoginScreen = ({ route, navigation }: any) => {
 
           {/* Email */}
           <View style={styles.inputContainer}>
-            <Ionicons name="mail-outline" size={20} color={COLORS.gray} />
             <TextInput
               style={styles.input}
               placeholder="Email"
@@ -238,7 +235,6 @@ const LoginScreen = ({ route, navigation }: any) => {
 
           {/* Password */}
           <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed-outline" size={20} color={COLORS.gray} />
             <TextInput
               style={styles.input}
               placeholder="Password"
@@ -298,7 +294,6 @@ const LoginScreen = ({ route, navigation }: any) => {
             disabled={loading}
             activeOpacity={0.85}
           >
-            <Ionicons name="storefront-outline" size={17} color="#1B5E20" />
             <Text style={styles.sellerLinkText}>
               Selling on campus? <Text style={styles.sellerLinkBold}>Register as a Seller →</Text>
             </Text>

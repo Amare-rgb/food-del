@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, FlatList } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../../context/AppContext';
 import { formatPrice } from '../../utils/format';
@@ -30,9 +29,6 @@ const RiderEarningsScreen = () => {
 
   const renderDelivery = ({ item }: { item: Order }) => (
     <View style={styles.itemCard}>
-      <View style={styles.itemIcon}>
-        <Ionicons name="checkmark-circle" size={22} color={UOG_THEME.green} />
-      </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.itemTitle}>
           {item.sellerName || 'Lounge'} → {item.dormBlock || item.campus || 'Dorm'}
@@ -59,7 +55,6 @@ const RiderEarningsScreen = () => {
         <Text style={styles.heroValue}>{formatPrice(totalEarned)}</Text>
         <View style={styles.statsRow}>
           <View style={styles.statPill}>
-            <Ionicons name="bicycle" size={16} color={UOG_THEME.green} />
             <Text style={styles.statText}>
               {completedDeliveries.length} Completed Deliveries
             </Text>

@@ -1,6 +1,16 @@
 const { prisma } = require('../lib/prisma');
 const gps = require('../services/gps.service');
 
+function orderAccessFilter(user, orderId) {
+  if (String(user.role).toLowerCase() === 'admin') return { id: orderId };
+
+  const OR = [{ customerId: user.id }, { courierId: user.id }];
+  if (String(user.role).toLowerCase() === 'seller') {
+    OR.push({ seller: { is: { userId: user.id } } });
+  }
+  return { id: orderId, OR };
+}
+
 // ═══════════════════════════════════════════
 // POST /api/gps/courier/location
 // Courier pushes current position
@@ -15,13 +25,38 @@ exports.pushLocation = async (req, res) => {
     orderId,
   } = req.body;
 
-  if (typeof lat !== 'number' || typeof lng !== 'number') {
+  if (
+    ![lat, lng, heading, speed, accuracy].every(Number.isFinite) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180 ||
+    heading < 0 ||
+    heading > 360 ||
+    speed < 0 ||
+    accuracy < 0 ||
+    (orderId !== undefined && orderId !== null &&
+      (typeof orderId !== 'string' || orderId.length === 0))
+  ) {
     return res
       .status(400)
-      .json({ success: false, error: 'lat and lng must be numbers' });
+      .json({ success: false, error: 'Invalid location coordinates or measurements' });
   }
 
   try {
+    if (orderId) {
+      const assignedOrder = await prisma.order.findFirst({
+        where: { id: orderId, courierId: req.user.id },
+        select: { id: true },
+      });
+      if (!assignedOrder) {
+        return res.status(403).json({
+          success: false,
+          error: 'You are not assigned to this order',
+        });
+      }
+    }
+
     await gps.updateCourierLocation({
       courierId: req.user.id,
       orderId: orderId || null,
@@ -52,8 +87,8 @@ exports.getCourierForOrder = async (req, res) => {
   const { orderId } = req.params;
 
   try {
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
+    const order = await prisma.order.findFirst({
+      where: orderAccessFilter(req.user, orderId),
       include: {
         courier: { select: { id: true, name: true, phone: true } },
       },
@@ -119,8 +154,16 @@ exports.getCourierForOrder = async (req, res) => {
 // ═══════════════════════════════════════════
 exports.getOrderHistory = async (req, res) => {
   try {
+    const order = await prisma.order.findFirst({
+      where: orderAccessFilter(req.user, req.params.orderId),
+      select: { id: true },
+    });
+    if (!order) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
     const points = await prisma.locationHistory.findMany({
-      where: { orderId: req.params.orderId },
+      where: { orderId: order.id },
       orderBy: { createdAt: 'asc' },
     });
 

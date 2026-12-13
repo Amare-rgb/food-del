@@ -28,8 +28,7 @@ const RiderTasksScreen = ({ navigation }: any) => {
         return (
           s === 'ready_for_pickup' ||
           s === 'picked_up' ||
-          s === 'on_the_way' ||
-          s === 'preparing'
+          s === 'on_the_way'
         );
       }),
     [campusOrders]
@@ -82,7 +81,7 @@ const RiderTasksScreen = ({ navigation }: any) => {
             <View style={{ flex: 1 }}>
               <Text style={styles.pointLabel}>PICKUP LOUNGE</Text>
               <Text style={styles.pointValue}>
-                {item.sellerName || 'Tewodros Lounge'}
+                {item.sellerName || 'Campus seller'}
               </Text>
             </View>
           </View>
@@ -95,7 +94,7 @@ const RiderTasksScreen = ({ navigation }: any) => {
               <Text style={styles.pointLabel}>DROPOFF DORM BLOCK & ROOM</Text>
               <Text style={styles.pointValue}>
                 {item.deliveryAddr ||
-                  `${item.campus || 'Tewodros'} Campus • ${item.dormBlock || 'Block'} ${item.dormRoom || ''}`}
+                  `${item.campus || 'Campus'} • ${item.dormBlock || 'Block'} ${item.dormRoom || ''}`}
               </Text>
             </View>
           </View>
@@ -154,27 +153,25 @@ const RiderTasksScreen = ({ navigation }: any) => {
         </View>
 
         {/* Actions */}
-        {statusKey === 'ready_for_pickup' || statusKey === 'preparing' ? (
+        {statusKey === 'ready_for_pickup' ? (
           <TouchableOpacity
             style={styles.startBtn}
-            onPress={() => {
-              updateCampusOrderStatus(item.id, 'on_the_way');
-              navigation.navigate('RiderDeliveryMap', { orderId: item.id });
+            onPress={async () => {
+              const updated = await updateCampusOrderStatus(item.id, 'on_the_way');
+              if (updated) navigation.navigate('RiderDeliveryMap', { orderId: item.id });
             }}
             activeOpacity={0.85}
           >
             <Ionicons name="navigate" size={18} color="#FFFFFF" />
             <Text style={styles.startBtnText}>
-              {statusKey === 'preparing'
-                ? 'Waiting Prep — Open Route'
-                : 'Pick Up & Start Delivery'}
+              Pick Up & Start Delivery
             </Text>
           </TouchableOpacity>
         ) : (
           <SlideToCompleteButton
-            onComplete={() => {
-              updateCampusOrderStatus(item.id, 'delivered');
-              setNotice(`Delivery completed! Earned ${formatPrice(fee)}.`);
+            onComplete={async () => {
+              const updated = await updateCampusOrderStatus(item.id, 'delivered');
+              if (updated) setNotice(`Delivery completed! Earned ${formatPrice(fee)}.`);
             }}
           />
         )}
@@ -188,7 +185,7 @@ const RiderTasksScreen = ({ navigation }: any) => {
         <View>
           <Text style={styles.headerTitle}>Campus Delivery Tasks</Text>
           <Text style={styles.headerSub}>
-            {user?.name || 'Campus Rider'} • {user?.campus || 'Tewodros'} Campus
+            {user?.name || 'Campus Rider'} • {user?.campus || 'Campus'}
           </Text>
         </View>
         <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
@@ -203,7 +200,6 @@ const RiderTasksScreen = ({ navigation }: any) => {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.emptyCard}>
-            <Ionicons name="bicycle-outline" size={44} color={UOG_THEME.textMuted} />
             <Text style={styles.emptyTitle}>No Active Delivery Tasks</Text>
             <Text style={styles.emptySub}>
               New deliveries from approved campus lounges will appear here automatically.
@@ -220,7 +216,6 @@ const RiderTasksScreen = ({ navigation }: any) => {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Ionicons name="information-circle" size={32} color={UOG_THEME.green} />
             <Text style={styles.modalText}>{notice}</Text>
             <TouchableOpacity style={styles.modalBtn} onPress={() => setNotice(null)}>
               <Text style={styles.modalBtnText}>OK</Text>

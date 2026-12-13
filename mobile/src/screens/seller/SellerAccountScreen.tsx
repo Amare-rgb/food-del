@@ -116,18 +116,13 @@ const SellerAccountScreen: React.FC = () => {
           {activeSeller.imageUrl ? (
             <Image source={{ uri: activeSeller.imageUrl }} style={styles.avatarImg} />
           ) : (
-            <View style={styles.avatar}>
-              <Ionicons name="storefront" size={26} color="#FFFFFF" />
-            </View>
+            <View style={styles.avatar} />
           )}
           <View style={{ flex: 1, marginLeft: 14 }}>
             <View style={styles.nameRow}>
               <Text style={styles.storeName} numberOfLines={1}>
                 {storeName}
               </Text>
-              {activeSeller.isApproved && (
-                <Ionicons name="checkmark-circle" size={16} color={UOG_THEME.green} />
-              )}
             </View>
             <Text style={styles.storeMeta}>
               {activeSeller.category} • {activeSeller.campus} Campus
@@ -149,9 +144,8 @@ const SellerAccountScreen: React.FC = () => {
                 </Text>
               </View>
               <View style={styles.ratingPill}>
-                <Ionicons name="star" size={12} color={UOG_THEME.amber} />
                 <Text style={styles.ratingText}>
-                  {(activeSeller.rating ?? 4.8).toFixed(1)}
+                  {activeSeller.rating?.toFixed(1) ?? 'New'}
                 </Text>
               </View>
             </View>
@@ -230,11 +224,6 @@ const SellerAccountScreen: React.FC = () => {
                 { backgroundColor: sub.active ? UOG_THEME.goldLight : '#FEE2E2' },
               ]}
             >
-              <Ionicons
-                name={sub.active ? 'checkmark-circle' : 'alert-circle'}
-                size={16}
-                color={sub.active ? '#B45309' : '#B91C1C'}
-              />
               <Text
                 style={[
                   styles.subBadgeText,

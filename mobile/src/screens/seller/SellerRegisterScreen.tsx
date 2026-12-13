@@ -98,7 +98,7 @@ const SellerRegisterScreen = ({ navigation }: any) => {
   const completionPercent = useMemo(() => {
     let score = 0;
     if (ownerName.trim()) score += 1;
-    if (EMAIL_RE.test(email.trim()) && password.length >= 6) score += 1;
+    if (EMAIL_RE.test(email.trim()) && password.length >= 8) score += 1;
     if (businessName.trim()) score += 1;
     if (description.trim()) score += 1;
     if (phone.trim().length >= 9 && agreedTerms) score += 1;
@@ -152,8 +152,8 @@ const SellerRegisterScreen = ({ navigation }: any) => {
     if (!EMAIL_RE.test(email.trim())) {
       return setErrorMsg('Please enter a valid seller login email address.');
     }
-    if (password.length < 6) {
-      return setErrorMsg('Account password must be at least 6 characters.');
+    if (password.length < 8) {
+      return setErrorMsg('Account password must be at least 8 characters.');
     }
     if (!businessName.trim()) {
       return setErrorMsg('Please enter your Lounge or Shop business name.');
@@ -171,7 +171,7 @@ const SellerRegisterScreen = ({ navigation }: any) => {
     setSubmitting(true);
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      await registerSeller({
+      const profile = await registerSeller({
         ownerName,
         email: normalizedEmail,
         password,
@@ -187,21 +187,11 @@ const SellerRegisterScreen = ({ navigation }: any) => {
         deliveryTime,
         deliveryFee,
         subscriptionPlan: plan,
-        licenseUrl: licenseFile?.uri || 'pending-license-verification',
+        licenseUrl: licenseFile?.uri,
       });
-
-      const loginParams = {
-        prefillEmail: normalizedEmail,
-        registeredSeller: true,
-        notice: `${businessName.trim()} seller account created! Sign in to open your Seller Dashboard.`,
-      };
-      if (typeof navigation.replace === 'function') {
-        navigation.replace('Login', loginParams);
-      } else {
-        navigation.navigate('Login', loginParams);
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to submit seller application.');
+      setSubmittedProfile(profile);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit seller application.');
     } finally {
       setSubmitting(false);
     }

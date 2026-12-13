@@ -28,7 +28,7 @@ const AdminAddRiderScreen = ({ navigation }: any) => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const handleCreateRider = () => {
+  const handleCreateRider = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
@@ -39,25 +39,28 @@ const AdminAddRiderScreen = ({ navigation }: any) => {
     if (!staffOrStudentId.trim()) {
       return setErrorMsg('Student or Staff ID is required.');
     }
-    if (password.length < 6) {
-      return setErrorMsg('Password must be at least 6 characters.');
+    if (password.length < 8) {
+      return setErrorMsg('Password must be at least 8 characters.');
     }
 
-    const created = registerRider({
-      name,
-      phone,
-      staffOrStudentId,
-      campus,
-      password,
-    });
-
-    setName('');
-    setPhone('');
-    setStaffOrStudentId('');
-    setPassword('');
-    setSuccessMsg(
-      `Registered Rider ${created.name} (role: ${created.role}) on ${created.campus} Campus.`
-    );
+    try {
+      const created = await registerRider({
+        name,
+        phone,
+        staffOrStudentId,
+        campus,
+        password,
+      });
+      setName('');
+      setPhone('');
+      setStaffOrStudentId('');
+      setPassword('');
+      setSuccessMsg(
+        `Registered Rider ${created.name} (role: ${created.role}) on ${created.campus} Campus.`
+      );
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not register rider.');
+    }
   };
 
   return (
@@ -83,7 +86,6 @@ const AdminAddRiderScreen = ({ navigation }: any) => {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.infoBanner}>
-            <Ionicons name="shield-checkmark" size={20} color={UOG_THEME.green} />
             <Text style={styles.infoBannerText}>
               Admin-only creation: Riders cannot self-register from the public app.
             </Text>

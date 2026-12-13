@@ -11,8 +11,10 @@ export type OrderStatus =
   | "approved"
   | "rejected"
   | "preparing"
+  | "ready_for_pickup"
   | "picked_up"
   | "on_the_way"
+  | "out_for_delivery"
   | "delivered"
   | "cancelled";
 
@@ -29,6 +31,9 @@ export interface DeliveryAddress {
   address?: string;
   lat?: number;
   lng?: number;
+  campus?: string;
+  dormBlock?: string;
+  dormRoom?: string;
 }
 
 export interface CreateOrderPayload {
@@ -39,6 +44,9 @@ export interface CreateOrderPayload {
   deliveryLat?: number;
   deliveryLng?: number;
   notes?: string;
+  campus?: string;
+  dormBlock?: string;
+  dormRoom?: string;
 }
 
 // ═══════════════════════════════════════════

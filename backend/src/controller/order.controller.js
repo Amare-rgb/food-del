@@ -1,6 +1,16 @@
 const { z } = require("zod");
 const { prisma } = require("../lib/prisma");
 
+const deliveryAddressSchema = z.object({
+  address: z.string().max(500).optional(),
+  addr: z.string().max(500).optional(),
+  campus: z.string().max(100).optional(),
+  dormBlock: z.string().max(100).optional(),
+  dormRoom: z.string().max(100).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+}).optional();
+
 // ═══════════════════════════════════════════
 // VALIDATION SCHEMAS
 // ═══════════════════════════════════════════
@@ -10,28 +20,42 @@ const createSchema = z.object({
     .array(
       z.object({
         foodId: z.string().min(1),
-        quantity: z.number().int().positive(),
+        quantity: z.number().int().positive().max(100),
       })
     )
-    .min(1, "At least one item is required"),
-  paymentMethod: z.string().optional(),
-  notes: z.string().optional(),
-  deliveryAddress: z.any().optional(),
-  deliveryLat: z.number().optional(),
-  deliveryLng: z.number().optional(),
-  deliveryAddr: z.string().optional(),
+    .min(1, "At least one item is required")
+    .max(50),
+  paymentMethod: z.string().trim().max(30).optional(),
+  notes: z.string().max(2000).optional(),
+  deliveryAddress: deliveryAddressSchema,
+  deliveryLat: z.number().min(-90).max(90).optional(),
+  deliveryLng: z.number().min(-180).max(180).optional(),
+  deliveryAddr: z.string().max(500).optional(),
   totalAmount: z.number().positive().optional(),
+  campus: z.string().max(100).optional(),
+  dormBlock: z.string().max(100).optional(),
+  dormRoom: z.string().max(100).optional(),
+}).superRefine((data, ctx) => {
+  const lat = data.deliveryLat ?? data.deliveryAddress?.lat;
+  const lng = data.deliveryLng ?? data.deliveryAddress?.lng;
+  if ((lat === undefined) !== (lng === undefined)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Delivery latitude and longitude must be provided together",
+      path: ["deliveryAddress"],
+    });
+  }
 });
 
 const statusSchema = z.object({
   status: z.enum([
-    "pending", "approved", "rejected", "preparing", "picked_up", "on_the_way", "delivered", "cancelled",
-    "PENDING", "APPROVED", "REJECTED", "PREPARING", "PICKED_UP", "ON_THE_WAY", "DELIVERED", "CANCELLED",
+    "pending", "approved", "rejected", "preparing", "ready_for_pickup", "picked_up", "on_the_way", "out_for_delivery", "delivered", "cancelled",
+    "PENDING", "APPROVED", "REJECTED", "PREPARING", "READY_FOR_PICKUP", "PICKED_UP", "ON_THE_WAY", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED",
   ]),
 });
 
 const VALID_STATUSES = [
-  "pending", "approved", "rejected", "preparing", "picked_up", "on_the_way", "delivered", "cancelled",
+  "pending", "approved", "rejected", "preparing", "ready_for_pickup", "picked_up", "on_the_way", "out_for_delivery", "delivered", "cancelled",
 ];
 
 // ═══════════════════════════════════════════
@@ -52,14 +76,19 @@ async function enrichItems(rawItems) {
 
   return items.map((i) => {
     const food = map.get(i.foodId);
-    const price = food ? Number(food.price) : 0;
+    const storedPrice = Number(i.price);
+    const price = Number.isFinite(storedPrice)
+      ? storedPrice
+      : food
+        ? Number(food.price)
+        : 0;
     const quantity = Number(i.quantity) || 0;
     return {
       foodId: i.foodId,
       quantity,
-      name: food?.name || i.name || "Item",
+      name: i.name || food?.name || "Item",
       price,
-      imageUrl: food?.imageUrl || i.imageUrl || null,
+      imageUrl: i.imageUrl || food?.imageUrl || null,
       lineTotal: price * quantity,
     };
   });
@@ -73,6 +102,15 @@ const transformOrder = (o, enrichedItems) => ({
   courier: o.courier || null,
   customer: o.customer || null,
   user: o.customer || null,
+  sellerId: o.sellerId || null,
+  sellerName: o.seller?.businessName || null,
+  seller: o.seller || null,
+  campus: o.campus || o.seller?.campus || null,
+  dormBlock: o.dormBlock || null,
+  dormRoom: o.dormRoom || null,
+  deliveryFee: Number(o.deliveryFee || 0),
+  cashToCollect: Number(o.totalAmount || 0) + Number(o.deliveryFee || 0),
+  amountDue: Number(o.totalAmount || 0) + Number(o.deliveryFee || 0),
   restaurant: o.restaurant || null,
   status: (o.status || "pending").toLowerCase(),
   items: enrichedItems || o.items || [],
@@ -101,6 +139,14 @@ exports.create = async (req, res) => {
 
   try {
     const { items, paymentMethod, notes, deliveryAddress } = parsed.data;
+    const deliveryLat = parsed.data.deliveryLat ?? deliveryAddress?.lat ?? null;
+    const deliveryLng = parsed.data.deliveryLng ?? deliveryAddress?.lng ?? null;
+    if ((deliveryLat === null) !== (deliveryLng === null)) {
+      return res.status(400).json({
+        success: false,
+        message: "Delivery latitude and longitude must be provided together",
+      });
+    }
     const foodIds = items.map((i) => i.foodId);
     const foods = await prisma.menuItem.findMany({
       where: { id: { in: foodIds } },
@@ -111,6 +157,33 @@ exports.create = async (req, res) => {
     }
 
     const foodMap = new Map(foods.map((f) => [f.id, f]));
+    const sellerIds = [...new Set(foods.map((food) => food.sellerId).filter(Boolean))];
+    if (sellerIds.length > 1) {
+      return res.status(400).json({
+        success: false,
+        message: "Please place separate orders for products from different sellers",
+      });
+    }
+    if (sellerIds.length && foods.some((food) => !food.sellerId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please place separate orders for products from different sellers",
+      });
+    }
+    const seller = sellerIds.length
+      ? await prisma.sellerProfile.findUnique({ where: { id: sellerIds[0] } })
+      : null;
+    if (sellerIds.length && (
+      !seller ||
+      !seller.isApproved ||
+      !seller.isOpen ||
+      seller.subscriptionExpiry <= new Date()
+    )) {
+      return res.status(409).json({
+        success: false,
+        message: "This seller is not currently accepting orders",
+      });
+    }
     for (const item of items) {
       const food = foodMap.get(item.foodId);
       if (!food) {
@@ -119,6 +192,9 @@ exports.create = async (req, res) => {
       if (food.isAvailable === false) {
         return res.status(400).json({ error: `${food.name} is currently unavailable` });
       }
+      if (food.inStock === false) {
+        return res.status(400).json({ error: `${food.name} is out of stock` });
+      }
     }
 
     const totalAmount = items.reduce((sum, item) => {
@@ -126,13 +202,14 @@ exports.create = async (req, res) => {
       return sum + (food ? Number(food.price) * item.quantity : 0);
     }, 0);
 
-    const deliveryLat = parsed.data.deliveryLat ?? deliveryAddress?.lat ?? 0;
-    const deliveryLng = parsed.data.deliveryLng ?? deliveryAddress?.lng ?? 0;
     const deliveryAddr =
       parsed.data.deliveryAddr ??
       deliveryAddress?.address ??
       deliveryAddress?.addr ??
       "";
+    const campus = parsed.data.campus ?? deliveryAddress?.campus ?? seller?.campus ?? null;
+    const dormBlock = parsed.data.dormBlock ?? deliveryAddress?.dormBlock ?? null;
+    const dormRoom = parsed.data.dormRoom ?? deliveryAddress?.dormRoom ?? null;
 
     const itemsSnapshot = items.map((i) => {
       const food = foodMap.get(i.foodId);
@@ -148,17 +225,31 @@ exports.create = async (req, res) => {
     const order = await prisma.order.create({
       data: {
         customerId: req.user.id,
+        sellerId: seller?.id || null,
         items: itemsSnapshot,
+        orderItems: {
+          create: itemsSnapshot.map((item) => ({
+            menuItemId: item.foodId,
+            quantity: item.quantity,
+            price: item.price,
+            name: item.name,
+            imageUrl: item.imageUrl,
+          })),
+        },
         totalAmount,
+        deliveryFee: Number(seller?.deliveryFee || 0),
         deliveryLat,
         deliveryLng,
         deliveryAddr,
+        campus,
+        dormBlock,
+        dormRoom,
         status: "pending",
         paymentMethod: paymentMethod || "cash",
         paymentStatus: "pending",
         notes: notes ?? null,
       },
-      include: { courier: true, customer: true },
+      include: { courier: true, customer: true, seller: true },
     });
 
     const enrichedItems = await enrichItems(order.items);
@@ -185,7 +276,7 @@ exports.listMine = async (req, res) => {
 
     const orders = await prisma.order.findMany({
       where,
-      include: { courier: true, customer: true },
+      include: { courier: true, customer: true, seller: true },
       orderBy: { createdAt: "desc" },
     });
 
@@ -202,11 +293,31 @@ exports.listMine = async (req, res) => {
 // ═══════════════════════════════════════════
 // LIST PENDING
 // ═══════════════════════════════════════════
-exports.listPending = async (_req, res) => {
+exports.listPending = async (req, res) => {
   try {
+    const role = String(req.user.role || "").toLowerCase();
+    const rider = role === "admin"
+      ? null
+      : await prisma.user.findUnique({
+          where: { id: req.user.id },
+          select: { campus: true },
+        });
+    const campus = rider?.campus;
+    const campusFilter = campus && role !== "admin"
+      ? {
+          OR: [
+            { campus },
+            { campus: null, seller: { is: { campus } } },
+          ],
+        }
+      : {};
     const orders = await prisma.order.findMany({
-      where: { courierId: null, status: "approved" },
-      include: { customer: true },
+      where: {
+        courierId: null,
+        status: "ready_for_pickup",
+        ...campusFilter,
+      },
+      include: { customer: true, seller: true },
       orderBy: { createdAt: "desc" },
     });
 
@@ -240,6 +351,7 @@ exports.listAll = async (req, res) => {
       include: {
         courier: { select: { id: true, name: true, phone: true } },
         customer: { select: { id: true, name: true, email: true, phone: true } },
+        seller: { select: { id: true, businessName: true, campus: true } },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -310,7 +422,7 @@ exports.getById = async (req, res) => {
   try {
     const order = await prisma.order.findUnique({
       where: { id: req.params.id },
-      include: { courier: true, customer: true },
+      include: { courier: true, customer: true, seller: true },
     });
     if (!order) return res.status(404).json({ error: "Not found" });
 
@@ -318,8 +430,12 @@ exports.getById = async (req, res) => {
     const isOwner = order.customerId === req.user.id;
     const isCourier = order.courierId === req.user.id;
     const isAdmin = role === "admin";
+    const sellerProfile = role === "seller"
+      ? await prisma.sellerProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } })
+      : null;
+    const isSeller = Boolean(sellerProfile && order.sellerId === sellerProfile.id);
 
-    if (!isOwner && !isCourier && !isAdmin) {
+    if (!isOwner && !isCourier && !isSeller && !isAdmin) {
       return res.status(403).json({ error: "Forbidden" });
     }
 
@@ -345,20 +461,23 @@ exports.accept = async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Not found" });
 
-    if (existing.status !== "approved") {
-      return res.status(400).json({ error: "Only approved orders can be accepted" });
+    if (existing.status !== "ready_for_pickup") {
+      return res.status(400).json({ error: "Only orders ready for pickup can be accepted" });
     }
-    if (existing.courierId && existing.courierId !== req.user.id) {
-      return res.status(409).json({ error: "Order already taken" });
-    }
-
-    const order = await prisma.order.update({
-      where: { id: req.params.id },
+    const claimed = await prisma.order.updateMany({
+      where: { id: req.params.id, courierId: null, status: "ready_for_pickup" },
       data: {
         courierId: req.user.id,
-        status: "preparing",
+        status: "picked_up",
       },
-      include: { courier: true, customer: true },
+    });
+    if (claimed.count !== 1) {
+      return res.status(409).json({ error: "Order is no longer available for pickup" });
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+      include: { courier: true, customer: true, seller: true },
     });
 
     const enrichedItems = await enrichItems(order.items);
@@ -375,8 +494,9 @@ exports.accept = async (req, res) => {
 exports.updateStatus = async (req, res) => {
   const role = (req.user.role || "").toLowerCase();
   const isDelivery = role === "courier" || role === "rider";
-  if (role !== "admin" && !isDelivery) {
-    return res.status(403).json({ error: "Admin, courier, or rider only" });
+  const isSeller = role === "seller";
+  if (role !== "admin" && !isDelivery && !isSeller) {
+    return res.status(403).json({ error: "Admin, seller, courier, or rider only" });
   }
 
   const parsed = statusSchema.safeParse(req.body);
@@ -395,11 +515,24 @@ exports.updateStatus = async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Not found" });
 
+    if (isSeller) {
+      const seller = await prisma.sellerProfile.findUnique({
+        where: { userId: req.user.id },
+        select: { id: true },
+      });
+      if (!seller || existing.sellerId !== seller.id) {
+        return res.status(403).json({ error: "Not assigned to this seller" });
+      }
+      if (!["preparing", "ready_for_pickup", "rejected"].includes(newStatus)) {
+        return res.status(403).json({ error: "Sellers can only prepare, ready, or reject orders" });
+      }
+    }
+
     if (isDelivery) {
       if (existing.courierId !== req.user.id) {
         return res.status(403).json({ error: "Not assigned to this order" });
       }
-      const courierAllowed = ["picked_up", "on_the_way", "delivered"];
+      const courierAllowed = ["on_the_way", "out_for_delivery", "delivered"];
       if (!courierAllowed.includes(newStatus)) {
         return res.status(403).json({
           error: `Couriers can only set: ${courierAllowed.join(", ")}`,
@@ -410,11 +543,60 @@ exports.updateStatus = async (req, res) => {
     if (existing.status === newStatus) {
       return res.status(400).json({ error: `Order is already ${newStatus}` });
     }
+    if (newStatus === "cancelled" && existing.paymentStatus === "paid") {
+      return res.status(409).json({ error: "Paid orders cannot be cancelled automatically" });
+    }
+    if (
+      newStatus === "cancelled" &&
+      existing.paymentMethod === "chapa" &&
+      existing.txRef &&
+      existing.paymentStatus === "pending"
+    ) {
+      return res.status(409).json({ error: "Payment is still processing; verify the payment before cancelling" });
+    }
 
-    const order = await prisma.order.update({
-      where: { id: req.params.id },
+    const allowedTransitions = {
+      pending: ["approved", "preparing", "rejected", "cancelled"],
+      approved: ["preparing", "rejected", "cancelled"],
+      preparing: ["ready_for_pickup", "rejected", "cancelled"],
+      ready_for_pickup: ["picked_up", "cancelled"],
+      picked_up: ["on_the_way", "out_for_delivery", "delivered"],
+      on_the_way: ["out_for_delivery", "delivered"],
+      out_for_delivery: ["delivered"],
+      rejected: [],
+      delivered: [],
+      cancelled: [],
+    };
+    if (!allowedTransitions[existing.status]?.includes(newStatus)) {
+      return res.status(409).json({
+        error: `Cannot transition order from ${existing.status} to ${newStatus}`,
+      });
+    }
+
+    const statusFilter = { id: req.params.id, status: existing.status };
+    if (newStatus === "cancelled") {
+      statusFilter.OR = [
+        { paymentStatus: null },
+        { paymentStatus: { not: "paid" } },
+      ];
+      statusFilter.AND = [{
+        OR: [
+          { txRef: null },
+          { paymentStatus: "failed" },
+        ],
+      }];
+    }
+    const updated = await prisma.order.updateMany({
+      where: statusFilter,
       data: { status: newStatus },
-      include: { courier: true, customer: true },
+    });
+    if (updated.count !== 1) {
+      return res.status(409).json({ error: "Order status changed; reload and try again" });
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: req.params.id },
+      include: { courier: true, customer: true, seller: true },
     });
 
     const enrichedItems = await enrichItems(order.items);
@@ -439,7 +621,7 @@ exports.deleteOrder = async (req, res) => {
     const isAdmin = role === "admin";
     const isOwner = existing.customerId === req.user.id;
 
-    // ✅ ALLOW ADMIN OR OWNER (IF PENDING)
+    // Customers may cancel only their own pending orders; admins may cancel active orders.
     if (!isAdmin) {
       if (!isOwner) {
         return res.status(403).json({ error: "Unauthorized" });
@@ -449,9 +631,53 @@ exports.deleteOrder = async (req, res) => {
       }
     }
 
-    await prisma.order.delete({ where: { id: req.params.id } });
+    if (existing.paymentStatus === "paid") {
+      return res.status(409).json({
+        success: false,
+        error: "Paid orders cannot be cancelled automatically",
+      });
+    }
+    if (
+      existing.paymentMethod === "chapa" &&
+      existing.txRef &&
+      existing.paymentStatus === "pending"
+    ) {
+      return res.status(409).json({
+        success: false,
+        error: "Payment is still processing; verify the payment before cancelling",
+      });
+    }
+    if (existing.status === "delivered" || existing.status === "rejected" || existing.status === "cancelled") {
+      return res.status(409).json({
+        success: false,
+        error: `A ${existing.status} order cannot be cancelled`,
+      });
+    }
 
-    res.json({ success: true, message: "Order deleted successfully" });
+    const cancelled = await prisma.order.updateMany({
+      where: {
+        id: req.params.id,
+        status: existing.status,
+        OR: [
+          { paymentStatus: null },
+          { paymentStatus: { not: "paid" } },
+        ],
+        AND: [
+          {
+            OR: [
+              { txRef: null },
+              { paymentStatus: "failed" },
+            ],
+          },
+        ],
+      },
+      data: { status: "cancelled" },
+    });
+    if (cancelled.count !== 1) {
+      return res.status(409).json({ success: false, error: "Order status changed; reload and try again" });
+    }
+
+    res.json({ success: true, message: "Order cancelled successfully" });
   } catch (e) {
     console.error("deleteOrder error:", e);
     res.status(500).json({ error: "Failed to delete order" });

@@ -1,6 +1,5 @@
 import React from 'react';
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { UOG_THEME } from '../data/campusData';
 
 interface Props {
@@ -21,9 +20,6 @@ const GuestLoginModal: React.FC<Props> = ({
   <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
     <View style={styles.backdrop}>
       <View style={styles.card}>
-        <View style={styles.iconCircle}>
-          <Ionicons name="person-circle-outline" size={34} color={UOG_THEME.green} />
-        </View>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.message}>{message}</Text>
         <View style={styles.actions}>
@@ -61,15 +57,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 22,
     alignItems: 'center',
-  },
-  iconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: UOG_THEME.greenLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
   },
   title: { fontSize: 18, fontWeight: '700', color: UOG_THEME.textDark, textAlign: 'center' },
   message: {

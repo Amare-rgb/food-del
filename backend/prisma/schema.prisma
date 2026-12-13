@@ -31,10 +31,17 @@ enum OrderStatus {
   approved
   rejected
   preparing
+  ready_for_pickup
   picked_up
   on_the_way
+  out_for_delivery
   delivered
   cancelled
+}
+
+enum SubscriptionPlan {
+  Monthly
+  Quarterly
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -44,8 +51,8 @@ enum OrderStatus {
 model Category {
   id        String   @id @default(uuid())
   name      String   @unique
-  icon      String?  // emoji or icon name
-  imageUrl  String?  // optional category banner (Cloudinary URL)
+  icon      String? // emoji or icon name
+  imageUrl  String? // optional category banner (Cloudinary URL)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -60,21 +67,28 @@ model Category {
 // ─────────────────────────────────────────────────────────────
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  phone     String?
-  role      Role     @default(customer)
-  avatarUrl String?  // ✅ renamed from `avatar` — Cloudinary URL
-  fcmToken  String?  @unique // ✅ unique — prevents cross-device push leaks
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id               String   @id @default(uuid())
+  name             String
+  email            String   @unique
+  password         String
+  phone            String?
+  role             Role     @default(customer)
+  avatarUrl        String? // ✅ renamed from `avatar` — Cloudinary URL
+  fcmToken         String?  @unique // ✅ unique — prevents cross-device push leaks
+  campus           String?
+  dormBlock        String?
+  dormRoom         String?
+  staffOrStudentId String?  @unique
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
+  sellerProfile    SellerProfile?
   ordersAsCustomer Order[]           @relation("CustomerOrders")
   ordersAsCourier  Order[]           @relation("CourierOrders")
   courierLocation  CourierLocation?
   locationHistory  LocationHistory[]
+  refreshTokens    RefreshToken[]
+  favorites        Favorite[]
 
   @@index([email])
   @@index([role])
@@ -86,26 +100,36 @@ model User {
 // ─────────────────────────────────────────────────────────────
 
 model MenuItem {
-  id            String   @id @default(uuid())
+  id            String  @id @default(uuid())
   name          String
   description   String?
   price         Float
-  imageUrl      String?  // ✅ renamed from `image` — Cloudinary URL
-  imagePublicId String?  // ✅ Cloudinary public_id (for deletion)
+  imageUrl      String? // ✅ renamed from `image` — Cloudinary URL
+  imagePublicId String? // ✅ Cloudinary public_id (for deletion)
 
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
-  rating      Float    @default(4.5)
-  isPopular   Boolean  @default(false)
-  isAvailable Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  rating          Float    @default(4.5)
+  isPopular       Boolean  @default(false)
+  isAvailable     Boolean  @default(true)
+  sellerId        String?
+  campus          String?
+  productCategory String?
+  inStock         Boolean  @default(true)
+  isNew           Boolean  @default(false)
+  isMostSold      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
+  seller     SellerProfile? @relation(fields: [sellerId], references: [id], onDelete: SetNull)
   orderItems OrderItem[]
+  favorites  Favorite[]
 
   @@index([categoryId])
   @@index([isPopular])
+  @@index([sellerId, inStock])
+  @@index([campus])
   @@map("menu_items")
 }
 
@@ -117,33 +141,101 @@ model Order {
   id           String      @id @default(uuid())
   customerId   String
   courierId    String?
+  sellerId     String?
   status       OrderStatus @default(pending)
   totalAmount  Float
-  deliveryLat  Float
-  deliveryLng  Float
+  deliveryLat  Float?
+  deliveryLng  Float?
   deliveryAddr String?
-  items        Json        // keep for v1 (migrate to OrderItem later)
+  campus       String?
+  dormBlock    String?
+  dormRoom     String?
+  deliveryFee  Float       @default(0)
+  items        Json // keep for v1 (migrate to OrderItem later)
 
-  paymentMethod String?   @default("cash")    // "cash" | "chapa"
+  paymentMethod String?   @default("cash") // "cash" | "chapa"
   paymentStatus String?   @default("pending") // "pending" | "paid" | "failed"
-  txRef         String?   @unique             // Chapa transaction reference
-  paidAt        DateTime?                     // when payment confirmed
+  txRef         String?   @unique // Chapa transaction reference
+  paidAt        DateTime? // when payment confirmed
   notes         String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  customer        User               @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Cascade)
-  courier         User?              @relation("CourierOrders",  fields: [courierId],  references: [id], onDelete: SetNull)
+  customer        User              @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Cascade)
+  courier         User?             @relation("CourierOrders", fields: [courierId], references: [id], onDelete: SetNull)
+  seller          SellerProfile?    @relation(fields: [sellerId], references: [id], onDelete: SetNull)
   locationHistory LocationHistory[]
   orderItems      OrderItem[]
 
   @@index([customerId])
   @@index([courierId])
+  @@index([sellerId, createdAt])
   @@index([status])
   @@index([createdAt])
   @@index([paymentStatus])
   @@map("orders")
+}
+
+model SellerProfile {
+  id                 String           @id @default(uuid())
+  userId             String           @unique
+  ownerName          String?
+  businessName       String
+  category           String
+  campus             String
+  landmark           String?
+  operatingHours     String?
+  phone              String
+  payoutPhone        String?
+  description        String?
+  imageUrl           String?
+  bannerUrl          String?
+  licenseUrl         String?
+  rating             Float            @default(5)
+  deliveryTime       String           @default("15-20 mins")
+  deliveryFee        Float            @default(15)
+  isOpen             Boolean          @default(true)
+  isApproved         Boolean          @default(false)
+  subscriptionPlan   SubscriptionPlan @default(Monthly)
+  subscriptionExpiry DateTime
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products MenuItem[]
+  orders   Order[]
+
+  @@index([campus, isApproved, subscriptionExpiry])
+  @@index([isApproved])
+  @@map("seller_profiles")
+}
+
+model Favorite {
+  userId     String
+  menuItemId String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, menuItemId])
+  @@index([menuItemId])
+  @@map("favorites")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -155,11 +247,11 @@ model OrderItem {
   orderId    String
   menuItemId String
   quantity   Int
-  price      Float   // price at order time (snapshot)
-  name       String  // name snapshot
+  price      Float // price at order time (snapshot)
+  name       String // name snapshot
   imageUrl   String? // image snapshot
 
-  order    Order    @relation(fields: [orderId],    references: [id], onDelete: Cascade)
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
@@ -202,7 +294,7 @@ model LocationHistory {
   createdAt DateTime @default(now())
 
   courier User   @relation(fields: [courierId], references: [id], onDelete: Cascade)
-  order   Order? @relation(fields: [orderId],   references: [id], onDelete: SetNull)
+  order   Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
   @@index([courierId, createdAt])
   @@index([orderId, createdAt])

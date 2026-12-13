@@ -51,12 +51,20 @@
       "expo-image-picker",
       "expo-notifications",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Food Delivery to share your live location with customers while you deliver an order."
+        }
+      ],
+      [
         "expo-media-library",
         {
           "photosPermission": "Allow Food Delivery to access your photos to upload food images.",
           "savePhotosPermission": "Allow Food Delivery to save photos."
         }
-      ]
+      ],
+      "expo-router",
+      "expo-secure-store"
     ],
     "extra": {
       "apiUrl": {},

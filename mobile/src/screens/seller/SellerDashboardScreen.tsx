@@ -117,13 +117,15 @@ const SellerDashboardScreen = ({ navigation }: any) => {
     }, 3000);
   };
 
-  const handleOrderStatus = (
+  const handleOrderStatus = async (
     order: Order,
     status: Order['status'],
     label: string
   ) => {
-    updateCampusOrderStatus(order.id, status);
-    showNotice(`Order #${order.id.slice(-6).toUpperCase()} marked ${label}.`);
+    const updated = await updateCampusOrderStatus(order.id, status);
+    if (updated) {
+      showNotice(`Order #${order.id.slice(-6).toUpperCase()} marked ${label}.`);
+    }
   };
 
   return (
@@ -149,9 +151,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                 style={styles.storeLogo}
               />
             ) : (
-              <View style={[styles.storeLogo, styles.storeLogoFallback]}>
-                <Ionicons name="storefront" size={24} color="#FFFFFF" />
-              </View>
+              <View style={[styles.storeLogo, styles.storeLogoFallback]} />
             )}
 
             <View style={styles.heroTitleCol}>
@@ -159,26 +159,17 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                 <Text style={styles.loungeName} numberOfLines={1}>
                   {activeSeller.businessName}
                 </Text>
-                {activeSeller.isApproved ? (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={17}
-                    color={UOG_THEME.green}
-                  />
-                ) : null}
               </View>
               <Text style={styles.loungeMeta} numberOfLines={1}>
                 {activeSeller.category} • {activeSeller.campus} Campus
               </Text>
               <View style={styles.heroMetaPills}>
                 <View style={styles.miniPill}>
-                  <Ionicons name="star" size={12} color={UOG_THEME.amber} />
                   <Text style={styles.miniPillText}>
-                    {(activeSeller.rating ?? 4.8).toFixed(1)}
+                    {activeSeller.rating?.toFixed(1) ?? 'New'}
                   </Text>
                 </View>
                 <View style={styles.miniPill}>
-                  <Ionicons name="time-outline" size={12} color={UOG_THEME.green} />
                   <Text style={styles.miniPillText}>
                     {activeSeller.deliveryTime || '15-20 mins'}
                   </Text>
@@ -237,8 +228,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
               onPress={() => setRenewModalVisible(true)}
               activeOpacity={0.85}
             >
-              <Ionicons name="card-outline" size={14} color="#1F2937" />
-              <Text style={styles.renewBtnText}>Renew</Text>
+                <Text style={styles.renewBtnText}>Renew</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.subProgressTrack}>
@@ -265,9 +255,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
             activeOpacity={0.85}
             onPress={() => navigation?.navigate('SellerEarnings')}
           >
-            <View style={[styles.kpiIcon, { backgroundColor: UOG_THEME.greenLight }]}>
-              <Ionicons name="wallet-outline" size={20} color={UOG_THEME.green} />
-            </View>
             <PriceText
               amount={todaysSales}
               style={styles.kpiValue}
@@ -282,17 +269,11 @@ const SellerDashboardScreen = ({ navigation }: any) => {
             activeOpacity={0.85}
             onPress={() => navigation?.navigate('SellerOrders')}
           >
-            <View style={[styles.kpiIcon, { backgroundColor: UOG_THEME.goldLight }]}>
-              <Ionicons name="hourglass-outline" size={20} color="#B45309" />
-            </View>
             <Text style={styles.kpiValue}>{pendingCount}</Text>
             <Text style={styles.kpiLabel}>Pending Orders</Text>
           </TouchableOpacity>
 
           <View style={styles.kpiCard}>
-            <View style={[styles.kpiIcon, { backgroundColor: '#DBEAFE' }]}>
-              <Ionicons name="checkmark-done-outline" size={20} color="#1D4ED8" />
-            </View>
             <Text style={styles.kpiValue}>{completedCount}</Text>
             <Text style={styles.kpiLabel}>Ready / Delivered</Text>
           </View>
@@ -302,9 +283,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
             activeOpacity={0.85}
             onPress={() => navigation?.navigate('SellerProducts')}
           >
-            <View style={[styles.kpiIcon, { backgroundColor: '#F3E8FF' }]}>
-              <Ionicons name="cube-outline" size={20} color="#7E22CE" />
-            </View>
             <Text style={styles.kpiValue}>
               {inStockCount}
               <Text style={styles.kpiFraction}>/{sellerProducts.length}</Text>
@@ -436,7 +414,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                       }
                       activeOpacity={0.85}
                     >
-                      <Ionicons name="checkmark-circle" size={16} color="#1F2937" />
                       <Text style={styles.readyBtnText}>Ready for Pickup</Text>
                     </TouchableOpacity>
                   )}
@@ -446,7 +423,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
           })
         ) : (
           <View style={styles.emptyCard}>
-            <Ionicons name="checkmark-done-circle-outline" size={28} color={UOG_THEME.green} />
             <Text style={styles.emptyText}>All caught up! No pending orders right now.</Text>
           </View>
         )}
@@ -467,9 +443,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                 {prod.imageUrl ? (
                   <Image source={{ uri: prod.imageUrl }} style={styles.stockThumb} />
                 ) : (
-                  <View style={[styles.stockThumb, styles.stockThumbFallback]}>
-                    <Ionicons name="fast-food-outline" size={18} color={UOG_THEME.textMuted} />
-                  </View>
+                  <View style={[styles.stockThumb, styles.stockThumbFallback]} />
                 )}
                 <View style={{ flex: 1, paddingHorizontal: 10 }}>
                   <Text style={styles.stockName} numberOfLines={1}>
@@ -512,9 +486,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <View style={styles.modalIconCircle}>
-              <Ionicons name="card" size={28} color={UOG_THEME.green} />
-            </View>
             <Text style={styles.modalTitle}>Renew Store Subscription</Text>
             <Text style={styles.modalBody}>
               Choose a Chapa / Telebirr plan for {activeSeller.businessName}:

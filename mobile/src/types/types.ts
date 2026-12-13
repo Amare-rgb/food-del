@@ -80,6 +80,7 @@ export interface Product {
   sellerId: string;
   sellerName?: string;
   sellerCampus?: UoGCampus | string;
+  sellerDeliveryFee?: number;
   name: string;
   description?: string;
   price: number; // ETB

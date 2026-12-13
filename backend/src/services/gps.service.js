@@ -49,6 +49,9 @@ async function updateCourierLocation({
 async function computeEta(orderId, courierLat, courierLng) {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) return null;
+  if (!Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)) {
+    return null;
+  }
 
   const distance = distanceMeters(
     courierLat,
@@ -77,6 +80,9 @@ async function computeEta(orderId, courierLat, courierLng) {
 async function checkArrival(orderId, courierLat, courierLng) {
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order) return { arrived: false, distance: null };
+  if (!Number.isFinite(order.deliveryLat) || !Number.isFinite(order.deliveryLng)) {
+    return { arrived: false, distance: null };
+  }
 
   const distance = distanceMeters(
     courierLat,

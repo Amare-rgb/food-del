@@ -19,30 +19,22 @@ const PAYMENT_METHODS: {
   id: PaymentMethod;
   label: string;
   hint: string;
-  icon: string;
 }[] = [
   {
     id: 'chapa',
     label: 'Pay Online',
     hint: 'Telebirr, CBE Birr & more via Chapa',
-    icon: 'card',
   },
   {
     id: 'cash',
     label: 'Cash on Delivery',
     hint: 'Pay when your order arrives',
-    icon: 'cash',
   },
 ];
 
 // Match CartScreen — keep these identical
-const DELIVERY_FEE = 150;
 const VAT_ENABLED = false;
 const VAT_RATE = 0.15;
-
-// Default Addis Ababa coordinates — used when no GPS is available
-const DEFAULT_LAT = 9.0192;
-const DEFAULT_LNG = 38.7525;
 
 /**
  * Normalize Ethiopian phone numbers to 09xxxxxxxx / 07xxxxxxxx.
@@ -79,13 +71,13 @@ const normalizeEthPhone = (raw: string): string | null => {
 };
 
 const CheckoutScreen = ({ route, navigation }: any) => {
-  const { delivery = DELIVERY_FEE } = route.params || {};
-  const { placeOrder, cart, cartTotal } = useApp();
+  const { delivery = 0 } = route.params || {};
+  const { user, placeOrder, cart, cartTotal } = useApp();
 
   const [payment, setPayment] = useState<PaymentMethod>('cash');
   const [phone, setPhone] = useState('');
   const [street, setStreet] = useState('');
-  const [city, setCity] = useState('Addis Ababa');
+  const [city, setCity] = useState('');
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -95,6 +87,20 @@ const CheckoutScreen = ({ route, navigation }: any) => {
   const computedTotal = cartTotal + computedDelivery + computedVat;
 
   const handlePlaceOrder = async () => {
+    if (!user) {
+      navigation.replace('Login', {
+        notice: 'Sign in or create a customer account to place your order. Your cart will be saved.',
+      });
+      return;
+    }
+    if (user.role.toLowerCase() !== 'customer') {
+      Alert.alert(
+        'Customer account required',
+        'Please sign in with a customer account to place an order.'
+      );
+      return;
+    }
+
     // ─── Validate ───
     if (cart.length === 0) {
       return Alert.alert('Cart Empty', 'Your cart is empty.');
@@ -113,7 +119,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
 
     setLoading(true);
     try {
-      // ✅ Send both the address object AND lat/lng/addr so the courier map works
       const created = await placeOrder({
         paymentMethod: payment,
         deliveryAddress: {
@@ -121,8 +126,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
           city: city.trim(),
           phone: normalizedPhone,
         },
-        deliveryLat: DEFAULT_LAT,
-        deliveryLng: DEFAULT_LNG,
         deliveryAddr: `${street.trim()}, ${city.trim()}`,
         notes: notes.trim() || undefined,
       });
@@ -138,12 +141,14 @@ const CheckoutScreen = ({ route, navigation }: any) => {
         order?.order?._id ||
         '';
 
-      const orderTotal: number =
-        order?.totalAmount ??
-        order?.total ??
-        order?.data?.totalAmount ??
-        order?.data?.total ??
-        computedTotal;
+      const orderData = order?.data || order?.order || order;
+      const orderSubtotal = Number(
+        orderData?.totalAmount ?? orderData?.total ?? computedTotal
+      );
+      const orderTotal = Number(
+        orderData?.amountDue ??
+          orderSubtotal + Number(orderData?.deliveryFee ?? computedDelivery)
+      );
 
       if (!orderId) {
         throw new Error('Order was created but no order id was returned.');
@@ -235,7 +240,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
           {/* ─── Delivery Address ─── */}
           <Text style={styles.sectionTitle}>Delivery Address</Text>
           <View style={styles.card}>
-            <Ionicons name="location" size={22} color={COLORS.primary} />
             <View style={{ flex: 1, marginLeft: SIZES.md }}>
               <Text style={styles.cardTitle}>Home</Text>
               <Text style={styles.cardText}>
@@ -264,7 +268,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
           {/* ─── Phone ─── */}
           <Text style={styles.sectionTitle}>Phone Number</Text>
           <View style={styles.card}>
-            <Ionicons name="call" size={22} color={COLORS.primary} />
             <TextInput
               style={[
                 styles.input,
@@ -309,11 +312,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
                 onPress={() => setPayment(method.id)}
                 disabled={loading}
               >
-                <Ionicons
-                  name={method.icon as any}
-                  size={22}
-                  color={selected ? COLORS.primary : COLORS.gray}
-                />
                 <View style={styles.paymentTextWrap}>
                   <Text
                     style={[

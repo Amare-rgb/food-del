@@ -43,6 +43,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
     existing?.isMostSold ?? false
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const pickImage = async () => {
     try {
@@ -65,7 +66,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setErrorMsg(null);
     if (!name.trim()) {
       return setErrorMsg('Product name is required.');
@@ -75,23 +76,29 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
       return setErrorMsg('Please enter a valid price.');
     }
 
-    upsertProduct({
-      id: existing?.id,
-      sellerId: existing?.sellerId || activeSeller.id,
-      sellerName: activeSeller.businessName,
-      sellerCampus: activeSeller.campus,
-      name: name.trim(),
-      description: description.trim() || undefined,
-      price: parsedPrice,
-      category,
-      imageUrl: imageUrl.trim() || undefined,
-      inStock,
-      isNew,
-      isMostSold,
-      isPopular: existing?.isPopular || isMostSold,
-      rating: existing?.rating ?? 4.8,
-    });
-    navigation.goBack();
+    setSaving(true);
+    try {
+      await upsertProduct({
+        id: existing?.id,
+        sellerId: existing?.sellerId || activeSeller.id,
+        sellerName: activeSeller.businessName,
+        sellerCampus: activeSeller.campus,
+        name: name.trim(),
+        description: description.trim() || undefined,
+        price: parsedPrice,
+        category,
+        imageUrl: imageUrl.trim() || undefined,
+        inStock,
+        isNew,
+        isMostSold,
+        isPopular: existing?.isPopular || isMostSold,
+      });
+      navigation.goBack();
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not save product.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const previewPrice = Number(price) || 0;
@@ -138,7 +145,6 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
                 <Image source={{ uri: imageUrl }} style={styles.previewImg} />
               ) : (
                 <View style={styles.pickerPlaceholder}>
-                  <Ionicons name="image-outline" size={30} color={UOG_THEME.green} />
                   <Text style={styles.pickerText}>Tap to pick image from gallery</Text>
                 </View>
               )}
@@ -252,11 +258,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
             <View style={styles.previewRow}>
               {imageUrl ? (
                 <Image source={{ uri: imageUrl }} style={styles.previewThumb} />
-              ) : (
-                <View style={[styles.previewThumb, styles.previewThumbEmpty]}>
-                  <Ionicons name="fast-food-outline" size={20} color={UOG_THEME.textMuted} />
-                </View>
-              )}
+              ) : <View style={[styles.previewThumb, styles.previewThumbEmpty]} />}
               <View style={{ flex: 1 }}>
                 <Text style={styles.previewName} numberOfLines={1}>
                   {name.trim() || 'Product Name'}
@@ -272,10 +274,11 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
           <TouchableOpacity
             style={styles.saveBtn}
             onPress={handleSave}
+            disabled={saving}
             activeOpacity={0.9}
           >
             <Text style={styles.saveBtnText}>
-              {existing ? 'Update Product' : 'Publish Product'}
+              {saving ? 'Saving...' : existing ? 'Update Product' : 'Publish Product'}
             </Text>
           </TouchableOpacity>
         </ScrollView>

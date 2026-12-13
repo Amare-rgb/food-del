@@ -67,7 +67,7 @@ async function verifyAndUpdate(txRef) {
   const details = {
     txRef,
     orderId: order.id,
-    amount: Number(order.totalAmount),
+    amount: Number(order.totalAmount) + Number(order.deliveryFee || 0),
     currency: 'ETB',
     method: order.paymentMethod || 'chapa',
     paidAt: order.paidAt || null,
@@ -101,7 +101,10 @@ async function verifyAndUpdate(txRef) {
   }
 
   const amountMatches =
-    Math.abs(Number(data.amount) - Number(order.totalAmount)) < 0.01;
+    Math.abs(
+      Number(data.amount) -
+        (Number(order.totalAmount) + Number(order.deliveryFee || 0))
+    ) < 0.01;
   const currencyOk = !data.currency || data.currency === 'ETB';
 
   const success =
@@ -149,17 +152,40 @@ router.post('/chapa/initialize', authenticate, async (req, res) => {
     });
 
     if (!order) return res.status(404).json({ message: 'Order not found' });
+    if (['cancelled', 'rejected', 'delivered'].includes(order.status)) {
+      return res.status(409).json({ message: `Cannot pay for a ${order.status} order` });
+    }
     if (order.paymentStatus === 'paid') {
       return res.status(400).json({ message: 'Order is already paid' });
     }
+    if (
+      order.paymentMethod === 'chapa' &&
+      order.paymentStatus === 'pending' &&
+      order.txRef
+    ) {
+      return res.status(409).json({ message: 'A payment is already in progress for this order' });
+    }
 
     txRef = buildTxRef(order.id);
+    const reserved = await prisma.order.updateMany({
+      where: {
+        id: order.id,
+        customerId,
+        paymentStatus: order.paymentStatus,
+        txRef: order.txRef,
+        status: { notIn: ['cancelled', 'rejected', 'delivered'] },
+      },
+      data: { txRef, paymentMethod: 'chapa', paymentStatus: 'pending' },
+    });
+    if (reserved.count !== 1) {
+      return res.status(409).json({ message: 'Order is no longer available for payment' });
+    }
 
     const fullName = (order.customer && order.customer.name) || 'Customer';
     const [firstName, ...rest] = fullName.trim().split(/\s+/);
 
     const payload = {
-      amount: String(order.totalAmount),
+      amount: String(Number(order.totalAmount) + Number(order.deliveryFee || 0)),
       currency: 'ETB',
       email: order.customer?.email,
       first_name: firstName || 'Customer',
@@ -198,18 +224,13 @@ router.post('/chapa/initialize', authenticate, async (req, res) => {
         payload: { ...payload, email: '<redacted>' },
       });
 
-      await prisma.order.update({
-        where: { id: order.id },
+      await prisma.order.updateMany({
+        where: { id: order.id, txRef, paymentStatus: 'pending' },
         data: { txRef, paymentMethod: 'chapa', paymentStatus: 'failed' },
       });
 
       return res.status(400).json({ message: msg });
     }
-
-    await prisma.order.update({
-      where: { id: order.id },
-      data: { txRef, paymentMethod: 'chapa', paymentStatus: 'pending' },
-    });
 
     return res.json({
       checkoutUrl: json.data.checkout_url,
@@ -220,8 +241,8 @@ router.post('/chapa/initialize', authenticate, async (req, res) => {
 
     if (order && txRef) {
       try {
-        await prisma.order.update({
-          where: { id: order.id },
+        await prisma.order.updateMany({
+          where: { id: order.id, txRef, paymentStatus: 'pending' },
           data: { txRef, paymentMethod: 'chapa', paymentStatus: 'failed' },
         });
       } catch (dbErr) {

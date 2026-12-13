@@ -41,7 +41,7 @@ const SearchScreen = ({ navigation }: any) => {
     try {
       setLoading(true);
       setError(null);
-      const res = await apiClient.get<any>(ENDPOINTS.FOODS);
+      const res = await apiClient.get<any>(ENDPOINTS.MARKETPLACE_PRODUCTS);
       // apiClient already unwraps r.data, so `res` may be an array
       const list = Array.isArray(res)
         ? res
@@ -100,13 +100,7 @@ const SearchScreen = ({ navigation }: any) => {
         {hasImage ? (
           <Image source={{ uri: imageUri }} style={styles.resultImage} />
         ) : (
-          <View style={[styles.resultImage, styles.placeholder]}>
-            <Ionicons
-              name="fast-food-outline"
-              size={28}
-              color={COLORS.gray}
-            />
-          </View>
+          <View style={[styles.resultImage, styles.placeholder]} />
         )}
         <View style={styles.resultInfo}>
           <Text style={styles.resultName} numberOfLines={1}>

@@ -8,7 +8,6 @@ import {
   Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
@@ -101,7 +100,6 @@ const SellerEarningsScreen = () => {
       >
         {payoutNotice ? (
           <View style={styles.noticeBanner}>
-            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
             <Text style={styles.noticeText}>{payoutNotice}</Text>
           </View>
         ) : null}
@@ -140,7 +138,6 @@ const SellerEarningsScreen = () => {
             onPress={() => setPayoutModal(true)}
             activeOpacity={0.88}
           >
-            <Ionicons name="cash-outline" size={17} color="#1F2937" />
             <Text style={styles.payoutBtnText}>Withdraw / Request Payout</Text>
           </TouchableOpacity>
         </View>
@@ -148,9 +145,6 @@ const SellerEarningsScreen = () => {
         {/* ─── Summary Cards ─── */}
         <View style={styles.summaryRow}>
           <View style={styles.summaryCard}>
-            <View style={[styles.summaryIcon, { backgroundColor: UOG_THEME.openBg }]}>
-              <Ionicons name="checkmark-done" size={18} color={UOG_THEME.openText} />
-            </View>
             <PriceText
               amount={metrics.settledNet}
               style={styles.summaryVal}
@@ -160,9 +154,6 @@ const SellerEarningsScreen = () => {
           </View>
 
           <View style={styles.summaryCard}>
-            <View style={[styles.summaryIcon, { backgroundColor: UOG_THEME.goldLight }]}>
-              <Ionicons name="time-outline" size={18} color="#B45309" />
-            </View>
             <PriceText
               amount={metrics.pendingNet}
               style={styles.summaryVal}
@@ -174,9 +165,6 @@ const SellerEarningsScreen = () => {
 
         {/* ─── Payout Destination Card ─── */}
         <View style={styles.methodCard}>
-          <View style={styles.methodIcon}>
-            <Ionicons name="phone-portrait-outline" size={20} color={UOG_THEME.green} />
-          </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.methodTitle}>Telebirr / Chapa Settlement</Text>
             <Text style={styles.methodSub}>
@@ -263,7 +251,6 @@ const SellerEarningsScreen = () => {
           })
         ) : (
           <View style={styles.emptyBox}>
-            <Ionicons name="wallet-outline" size={34} color={UOG_THEME.textMuted} />
             <Text style={styles.emptyText}>No {filter.toLowerCase()} earnings yet.</Text>
           </View>
         )}
@@ -278,9 +265,6 @@ const SellerEarningsScreen = () => {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <View style={styles.modalIcon}>
-              <Ionicons name="wallet" size={28} color={UOG_THEME.green} />
-            </View>
             <Text style={styles.modalTitle}>Request Telebirr Payout</Text>
             <Text style={styles.modalBody}>
               Transfer available balance (<PriceText amount={metrics.settledNet} style={styles.modalAmt} />) to{' '}

@@ -204,9 +204,7 @@ const AdminSettingsScreen = ({ navigation }: any) => {
                   style={styles.avatar}
                 />
               ) : (
-                <View style={[styles.avatar, styles.avatarPlaceholder]}>
-                  <Ionicons name="person" size={40} color={COLORS.gray} />
-                </View>
+                <View style={[styles.avatar, styles.avatarPlaceholder]} />
               )}
               <TouchableOpacity
                 style={[styles.uploadBtn, uploading && { opacity: 0.6 }]}
@@ -216,7 +214,7 @@ const AdminSettingsScreen = ({ navigation }: any) => {
                 {uploading ? (
                   <ActivityIndicator color={COLORS.white} />
                 ) : (
-                  <Text style={styles.uploadBtnText}>📁 Change Logo</Text>
+                  <Text style={styles.uploadBtnText}>Change Logo</Text>
                 )}
               </TouchableOpacity>
             </View>

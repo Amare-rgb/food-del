@@ -1,7 +1,7 @@
 import api from "../utils/api";
 
-export type UserRole = "customer" | "courier" | "admin";
-export type UserRoleUpper = "CUSTOMER" | "COURIER" | "ADMIN";
+export type UserRole = "customer" | "courier" | "rider" | "seller" | "admin";
+export type UserRoleUpper = "CUSTOMER" | "COURIER" | "RIDER" | "SELLER" | "ADMIN";
 
 // ✅ Matches Prisma OrderStatus enum exactly (lowercase)
 export type OrderStatus =

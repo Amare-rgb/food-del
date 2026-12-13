@@ -14,14 +14,22 @@ import { useApp, CartItem } from '../context/AppContext';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
 import { formatPrice } from '../utils/format';
 
-const DELIVERY_FEE = 150; // ETB
 const VAT_ENABLED = false;
 const VAT_RATE = 0.15;
 
 const CartScreen = ({ navigation }: any) => {
-  const { cart, cartTotal, updateQuantity, removeFromCart, clearCart } = useApp();
+  const {
+    cart,
+    user,
+    cartTotal,
+    cartDeliveryFee,
+    cartHasMultipleSellers,
+    updateQuantity,
+    removeFromCart,
+    clearCart,
+  } = useApp();
 
-  const delivery = cart.length > 0 ? DELIVERY_FEE : 0;
+  const delivery = cart.length > 0 ? cartDeliveryFee : 0;
   const vat = VAT_ENABLED ? cartTotal * VAT_RATE : 0;
   const total = cartTotal + delivery + vat;
 
@@ -55,7 +63,6 @@ const CartScreen = ({ navigation }: any) => {
           <Image source={{ uri: imageUri }} style={styles.itemImage} />
         ) : (
           <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
-            <Ionicons name="fast-food-outline" size={32} color={COLORS.gray} />
           </View>
         )}
         <View style={styles.itemInfo}>
@@ -100,7 +107,6 @@ const CartScreen = ({ navigation }: any) => {
           <Text style={styles.headerTitle}>My Cart</Text>
         </View>
         <View style={styles.emptyContainer}>
-          <Ionicons name="cart-outline" size={80} color={COLORS.gray} />
           <Text style={styles.emptyTitle}>Your cart is empty</Text>
           <Text style={styles.emptyText}>Add items to get started</Text>
           <TouchableOpacity
@@ -165,14 +171,41 @@ const CartScreen = ({ navigation }: any) => {
 
         <TouchableOpacity
           style={styles.checkoutBtn}
-          onPress={() =>
+          onPress={() => {
+            if (cartHasMultipleSellers) {
+              Alert.alert(
+                'One seller per order',
+                'Please remove products from other sellers before checkout.'
+              );
+              return;
+            }
+            if (!user) {
+              const parentNavigation = navigation.getParent?.();
+              if (parentNavigation?.navigate) {
+                parentNavigation.navigate('Login', {
+                  notice: 'Sign in or create a customer account to continue checkout. Your cart will be saved.',
+                });
+              } else {
+                navigation.navigate('Login', {
+                  notice: 'Sign in or create a customer account to continue checkout. Your cart will be saved.',
+                });
+              }
+              return;
+            }
+            if (user.role.toLowerCase() !== 'customer') {
+              Alert.alert(
+                'Customer account required',
+                'Please sign in with a customer account to place an order.'
+              );
+              return;
+            }
             navigation.navigate('Checkout', {
               total,
               delivery,
               vat,
               itemCount: cart.length,
             })
-          }
+          }}
         >
           <Text style={styles.checkoutBtnText}>Proceed to Checkout</Text>
           <Ionicons name="arrow-forward" size={20} color={COLORS.white} />

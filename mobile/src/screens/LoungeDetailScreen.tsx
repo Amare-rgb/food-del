@@ -60,6 +60,8 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
       name: item.name,
       price: item.price,
       imageUrl: item.imageUrl || item.image,
+      sellerId: item.sellerId,
+      sellerDeliveryFee: seller.deliveryFee,
     });
   };
 
@@ -113,9 +115,7 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
           {bannerUri ? (
             <Image source={{ uri: bannerUri }} style={styles.bannerImage} />
           ) : (
-            <View style={[styles.bannerImage, styles.bannerPlaceholder]}>
-              <Ionicons name="storefront-outline" size={44} color="#FFFFFF" />
-            </View>
+            <View style={[styles.bannerImage, styles.bannerPlaceholder]} />
           )}
           <View style={styles.bannerOverlay} />
         </View>
@@ -158,19 +158,16 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
 
           <View style={styles.metaRow}>
             <View style={styles.metaPill}>
-              <Ionicons name="star" size={14} color={UOG_THEME.amber} />
               <Text style={styles.metaText}>
-                {(seller.rating ?? 4.7).toFixed(1)}
+                Rating {(seller.rating ?? 4.7).toFixed(1)}
               </Text>
             </View>
             <View style={styles.metaPill}>
-              <Ionicons name="time-outline" size={14} color={UOG_THEME.green} />
               <Text style={styles.metaText}>
-                {seller.deliveryTime || '15-20 mins'}
+                Delivery {seller.deliveryTime || '15-20 mins'}
               </Text>
             </View>
             <View style={styles.metaPill}>
-              <Ionicons name="bicycle-outline" size={14} color={UOG_THEME.green} />
               <PriceText
                 amount={seller.deliveryFee ?? 15}
                 prefix="Delivery "
