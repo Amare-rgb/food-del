@@ -48,11 +48,13 @@ const TAB_ICONS: Record<
 const SellerTabs: React.FC = () => {
   const { activeSeller, campusOrders } = useApp();
 
-  const pendingOrdersCount = campusOrders.filter((o) => {
-    if (o.sellerId !== activeSeller.id) return false;
-    const s = String(o.status).toLowerCase();
-    return s === 'pending' || s === 'approved' || s === 'preparing';
-  }).length;
+  const pendingOrdersCount = activeSeller
+    ? campusOrders.filter((o) => {
+        if (o.sellerId !== activeSeller.id) return false;
+        const s = String(o.status).toLowerCase();
+        return s === 'pending' || s === 'approved' || s === 'preparing';
+      }).length
+    : 0;
 
   return (
     <Tab.Navigator

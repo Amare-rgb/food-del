@@ -9,6 +9,7 @@ router.use(authenticate);
 // ─── Specific routes FIRST (must come before /:id) ───
 router.get("/my", orderController.listMine);
 router.get("/mine", orderController.listMine); // alias
+router.get("/seller", requireRole("seller", "admin"), orderController.listSellerOrders);
 
 // 🔒 Admin only — full list, pending queue, stats
 router.get("/all", requireRole("admin"), orderController.listAll);
@@ -32,15 +33,15 @@ router.post(
   orderController.accept
 );
 
-// Status updates — Allow admin AND courier/rider to update status
+// Status updates — Allow admin, seller, and courier/rider to update status
 router.patch(
   "/:id/status",
-  requireRole("admin", "courier", "rider"),
+  requireRole("admin", "seller", "courier", "rider"),
   orderController.updateStatus
 );
 router.put(
   "/:id/status",
-  requireRole("admin", "courier", "rider"),
+  requireRole("admin", "seller", "courier", "rider"),
   orderController.updateStatus
 );
 

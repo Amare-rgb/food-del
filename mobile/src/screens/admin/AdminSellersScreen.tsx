@@ -35,12 +35,12 @@ const AdminSellersScreen = ({ navigation }: any) => {
     });
   }, [sellers, filter]);
 
-  const handleApplyExtension = (days: number) => {
+  const handleApplyExtension = async (days: number) => {
     if (!editingSeller) return;
     if (!editingSeller.isApproved) {
-      approveSeller(editingSeller.id, days);
+      await approveSeller(editingSeller.id, days);
     } else {
-      renewSellerSubscription(editingSeller.id, days);
+      await renewSellerSubscription(editingSeller.id, days);
     }
     setEditingSeller(null);
   };
@@ -148,7 +148,14 @@ const AdminSellersScreen = ({ navigation }: any) => {
           <Ionicons name="menu" size={24} color={UOG_THEME.textDark} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Campus Sellers</Text>
-        <View style={{ width: 38 }} />
+        <TouchableOpacity
+          style={styles.addBtn}
+          onPress={() => navigation.navigate('AdminAddSeller')}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="add" size={18} color="#FFFFFF" />
+          <Text style={styles.addBtnText}>Add</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.tabsRow}>
@@ -255,6 +262,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark },
+  addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: UOG_THEME.green,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  addBtnText: { fontSize: 13, fontWeight: '800', color: '#FFFFFF' },
   tabsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -26,12 +26,14 @@ const SellerEarningsScreen = () => {
 
   const validOrders = useMemo(
     () =>
-      campusOrders.filter((o) => {
-        if (o.sellerId !== activeSeller.id) return false;
-        const st = String(o.status).toLowerCase();
-        return st !== 'rejected' && st !== 'cancelled';
-      }),
-    [campusOrders, activeSeller.id]
+      activeSeller
+        ? campusOrders.filter((o) => {
+            if (o.sellerId !== activeSeller.id) return false;
+            const st = String(o.status).toLowerCase();
+            return st !== 'rejected' && st !== 'cancelled';
+          })
+        : [],
+    [campusOrders, activeSeller?.id]
   );
 
   const metrics = useMemo(() => {
@@ -74,7 +76,7 @@ const SellerEarningsScreen = () => {
 
   const handleRequestPayout = () => {
     setPayoutModal(false);
-    const phone = activeSeller.payoutPhone || activeSeller.phone || 'your account';
+    const phone = activeSeller?.payoutPhone || activeSeller?.phone || 'your account';
     setPayoutNotice(
       `Payout request submitted to Telebirr/Chapa (${phone}).`
     );
@@ -87,7 +89,7 @@ const SellerEarningsScreen = () => {
         <View>
           <Text style={styles.headerTitle}>Store Earnings</Text>
           <Text style={styles.headerSub}>
-            {activeSeller.businessName} • {activeSeller.campus} Campus
+            {activeSeller?.businessName || 'Campus Store'} • {activeSeller?.campus || 'UoG'} Campus
           </Text>
         </View>
         <View style={styles.feeTag}>
@@ -180,7 +182,7 @@ const SellerEarningsScreen = () => {
           <View style={{ flex: 1 }}>
             <Text style={styles.methodTitle}>Telebirr / Chapa Settlement</Text>
             <Text style={styles.methodSub}>
-              {activeSeller.payoutPhone || activeSeller.phone || 'Not configured'} •{' '}
+              {activeSeller?.payoutPhone || activeSeller?.phone || 'Not configured'} •{' '}
               {metrics.count} eligible orders
             </Text>
           </View>
@@ -284,7 +286,7 @@ const SellerEarningsScreen = () => {
             <Text style={styles.modalTitle}>Request Telebirr Payout</Text>
             <Text style={styles.modalBody}>
               Transfer available balance (<PriceText amount={metrics.settledNet} style={styles.modalAmt} />) to{' '}
-              {activeSeller.payoutPhone || activeSeller.phone || 'registered phone'}?
+              {activeSeller?.payoutPhone || activeSeller?.phone || 'registered phone'}?
             </Text>
             <View style={styles.modalActions}>
               <TouchableOpacity

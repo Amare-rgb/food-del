@@ -42,6 +42,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
   const [isMostSold, setIsMostSold] = useState<boolean>(
     existing?.isMostSold ?? false
   );
+  const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const pickImage = async () => {
@@ -65,8 +66,11 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setErrorMsg(null);
+    if (!activeSeller) {
+      return setErrorMsg('No store profile is linked to this seller account.');
+    }
     if (!name.trim()) {
       return setErrorMsg('Product name is required.');
     }
@@ -75,23 +79,30 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
       return setErrorMsg('Please enter a valid price.');
     }
 
-    upsertProduct({
-      id: existing?.id,
-      sellerId: existing?.sellerId || activeSeller.id,
-      sellerName: activeSeller.businessName,
-      sellerCampus: activeSeller.campus,
-      name: name.trim(),
-      description: description.trim() || undefined,
-      price: parsedPrice,
-      category,
-      imageUrl: imageUrl.trim() || undefined,
-      inStock,
-      isNew,
-      isMostSold,
-      isPopular: existing?.isPopular || isMostSold,
-      rating: existing?.rating ?? 4.8,
-    });
-    navigation.goBack();
+    setSaving(true);
+    try {
+      await upsertProduct({
+        id: existing?.id,
+        sellerId: existing?.sellerId || activeSeller.id,
+        sellerName: activeSeller.businessName,
+        sellerCampus: activeSeller.campus,
+        name: name.trim(),
+        description: description.trim() || undefined,
+        price: parsedPrice,
+        category,
+        imageUrl: imageUrl.trim() || undefined,
+        inStock,
+        isNew,
+        isMostSold,
+        isPopular: existing?.isPopular || isMostSold,
+        rating: existing?.rating ?? 4.8,
+      });
+      navigation.goBack();
+    } catch (e: any) {
+      setErrorMsg(e?.response?.data?.error || e?.message || 'Failed to save product.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const previewPrice = Number(price) || 0;
@@ -262,7 +273,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
                   {name.trim() || 'Product Name'}
                 </Text>
                 <Text style={styles.previewSeller} numberOfLines={1}>
-                  From: {activeSeller.businessName} • {category}
+                  From: {activeSeller?.businessName || 'Campus Store'} • {category}
                 </Text>
                 <PriceText amount={previewPrice} style={styles.previewPrice} />
               </View>
@@ -270,8 +281,9 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
           </View>
 
           <TouchableOpacity
-            style={styles.saveBtn}
+            style={[styles.saveBtn, saving && { opacity: 0.7 }]}
             onPress={handleSave}
+            disabled={saving}
             activeOpacity={0.9}
           >
             <Text style={styles.saveBtnText}>

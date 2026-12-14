@@ -20,18 +20,20 @@ const createSchema = z.object({
   deliveryLat: z.number().optional(),
   deliveryLng: z.number().optional(),
   deliveryAddr: z.string().optional(),
+  deliveryCampus: z.string().optional(),
+  deliveryFee: z.number().nonnegative().optional(),
   totalAmount: z.number().positive().optional(),
 });
 
 const statusSchema = z.object({
   status: z.enum([
-    "pending", "approved", "rejected", "preparing", "picked_up", "on_the_way", "delivered", "cancelled",
-    "PENDING", "APPROVED", "REJECTED", "PREPARING", "PICKED_UP", "ON_THE_WAY", "DELIVERED", "CANCELLED",
+    "pending", "approved", "rejected", "preparing", "ready_for_pickup", "picked_up", "on_the_way", "delivered", "cancelled",
+    "PENDING", "APPROVED", "REJECTED", "PREPARING", "READY_FOR_PICKUP", "PICKED_UP", "ON_THE_WAY", "DELIVERED", "CANCELLED",
   ]),
 });
 
 const VALID_STATUSES = [
-  "pending", "approved", "rejected", "preparing", "picked_up", "on_the_way", "delivered", "cancelled",
+  "pending", "approved", "rejected", "preparing", "ready_for_pickup", "picked_up", "on_the_way", "delivered", "cancelled",
 ];
 
 // ═══════════════════════════════════════════
@@ -70,6 +72,12 @@ const transformOrder = (o, enrichedItems) => ({
   _id: o.id,
   customerId: o.customerId,
   courierId: o.courierId,
+  sellerId: o.sellerId || o.seller?.id || undefined,
+  sellerName: o.sellerName || o.seller?.businessName || undefined,
+  campus: o.deliveryCampus || o.seller?.campus || o.customer?.campus || undefined,
+  dormBlock: o.customer?.dormBlock || undefined,
+  dormRoom: o.customer?.dormRoom || undefined,
+  deliveryFee: Number(o.deliveryFee ?? o.seller?.deliveryFee ?? 15),
   courier: o.courier || null,
   customer: o.customer || null,
   user: o.customer || null,
@@ -104,6 +112,7 @@ exports.create = async (req, res) => {
     const foodIds = items.map((i) => i.foodId);
     const foods = await prisma.menuItem.findMany({
       where: { id: { in: foodIds } },
+      include: { seller: true },
     });
 
     if (foods.length === 0) {
@@ -121,13 +130,24 @@ exports.create = async (req, res) => {
       }
     }
 
-    const totalAmount = items.reduce((sum, item) => {
+    const primaryFood = foodMap.get(items[0].foodId);
+    const sellerId = primaryFood?.sellerId || null;
+    const sellerName = primaryFood?.seller?.businessName || null;
+    const deliveryFee =
+      parsed.data.deliveryFee !== undefined
+        ? parsed.data.deliveryFee
+        : Number(primaryFood?.seller?.deliveryFee ?? 15);
+    const deliveryCampus =
+      parsed.data.deliveryCampus || primaryFood?.seller?.campus || null;
+
+    const itemsSubtotal = items.reduce((sum, item) => {
       const food = foodMap.get(item.foodId);
       return sum + (food ? Number(food.price) * item.quantity : 0);
     }, 0);
+    const totalAmount = itemsSubtotal + deliveryFee;
 
-    const deliveryLat = parsed.data.deliveryLat ?? deliveryAddress?.lat ?? 0;
-    const deliveryLng = parsed.data.deliveryLng ?? deliveryAddress?.lng ?? 0;
+    const deliveryLat = parsed.data.deliveryLat ?? deliveryAddress?.lat ?? 12.603;
+    const deliveryLng = parsed.data.deliveryLng ?? deliveryAddress?.lng ?? 37.4521;
     const deliveryAddr =
       parsed.data.deliveryAddr ??
       deliveryAddress?.address ??
@@ -148,6 +168,10 @@ exports.create = async (req, res) => {
     const order = await prisma.order.create({
       data: {
         customerId: req.user.id,
+        sellerId,
+        sellerName,
+        deliveryCampus,
+        deliveryFee,
         items: itemsSnapshot,
         totalAmount,
         deliveryLat,
@@ -158,7 +182,7 @@ exports.create = async (req, res) => {
         paymentStatus: "pending",
         notes: notes ?? null,
       },
-      include: { courier: true, customer: true },
+      include: { courier: true, customer: true, seller: true },
     });
 
     const enrichedItems = await enrichItems(order.items);
@@ -185,7 +209,7 @@ exports.listMine = async (req, res) => {
 
     const orders = await prisma.order.findMany({
       where,
-      include: { courier: true, customer: true },
+      include: { courier: true, customer: true, seller: true },
       orderBy: { createdAt: "desc" },
     });
 
@@ -200,13 +224,44 @@ exports.listMine = async (req, res) => {
 };
 
 // ═══════════════════════════════════════════
+// LIST SELLER ORDERS
+// ═══════════════════════════════════════════
+exports.listSellerOrders = async (req, res) => {
+  try {
+    const sellerProfile = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+    });
+    if (!sellerProfile) {
+      return res.json({ success: true, count: 0, data: [] });
+    }
+
+    const orders = await prisma.order.findMany({
+      where: { sellerId: sellerProfile.id },
+      include: { courier: true, customer: true, seller: true },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const data = await Promise.all(
+      orders.map(async (o) => transformOrder(o, await enrichItems(o.items)))
+    );
+    res.json({ success: true, count: data.length, data });
+  } catch (e) {
+    console.error("listSellerOrders error:", e);
+    res.status(500).json({ success: false, message: "Failed to load seller orders" });
+  }
+};
+
+// ═══════════════════════════════════════════
 // LIST PENDING
 // ═══════════════════════════════════════════
 exports.listPending = async (_req, res) => {
   try {
     const orders = await prisma.order.findMany({
-      where: { courierId: null, status: "approved" },
-      include: { customer: true },
+      where: {
+        courierId: null,
+        status: { in: ["approved", "preparing", "ready_for_pickup"] },
+      },
+      include: { customer: true, seller: true },
       orderBy: { createdAt: "desc" },
     });
 
@@ -345,8 +400,8 @@ exports.accept = async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Not found" });
 
-    if (existing.status !== "approved") {
-      return res.status(400).json({ error: "Only approved orders can be accepted" });
+    if (!["approved", "preparing", "ready_for_pickup"].includes(existing.status)) {
+      return res.status(400).json({ error: "Only approved or ready orders can be accepted" });
     }
     if (existing.courierId && existing.courierId !== req.user.id) {
       return res.status(409).json({ error: "Order already taken" });
@@ -356,9 +411,9 @@ exports.accept = async (req, res) => {
       where: { id: req.params.id },
       data: {
         courierId: req.user.id,
-        status: "preparing",
+        status: "picked_up",
       },
-      include: { courier: true, customer: true },
+      include: { courier: true, customer: true, seller: true },
     });
 
     const enrichedItems = await enrichItems(order.items);
@@ -375,8 +430,9 @@ exports.accept = async (req, res) => {
 exports.updateStatus = async (req, res) => {
   const role = (req.user.role || "").toLowerCase();
   const isDelivery = role === "courier" || role === "rider";
-  if (role !== "admin" && !isDelivery) {
-    return res.status(403).json({ error: "Admin, courier, or rider only" });
+  const isSeller = role === "seller";
+  if (role !== "admin" && !isDelivery && !isSeller) {
+    return res.status(403).json({ error: "Admin, seller, courier, or rider only" });
   }
 
   const parsed = statusSchema.safeParse(req.body);
@@ -395,9 +451,26 @@ exports.updateStatus = async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Not found" });
 
-    if (isDelivery) {
-      if (existing.courierId !== req.user.id) {
+    let assignCourierId;
+    if (isSeller) {
+      const sellerProfile = await prisma.sellerProfile.findUnique({
+        where: { userId: req.user.id },
+      });
+      if (!sellerProfile || existing.sellerId !== sellerProfile.id) {
+        return res.status(403).json({ error: "Not your store order" });
+      }
+      const sellerAllowed = ["approved", "preparing", "ready_for_pickup", "rejected", "cancelled"];
+      if (!sellerAllowed.includes(newStatus)) {
+        return res.status(403).json({
+          error: `Sellers can only set: ${sellerAllowed.join(", ")}`,
+        });
+      }
+    } else if (isDelivery) {
+      if (existing.courierId && existing.courierId !== req.user.id) {
         return res.status(403).json({ error: "Not assigned to this order" });
+      }
+      if (!existing.courierId) {
+        assignCourierId = req.user.id;
       }
       const courierAllowed = ["picked_up", "on_the_way", "delivered"];
       if (!courierAllowed.includes(newStatus)) {
@@ -413,8 +486,12 @@ exports.updateStatus = async (req, res) => {
 
     const order = await prisma.order.update({
       where: { id: req.params.id },
-      data: { status: newStatus },
-      include: { courier: true, customer: true },
+      data: {
+        status: newStatus,
+        ...(assignCourierId && { courierId: assignCourierId }),
+        ...(newStatus === "delivered" && { paymentStatus: "paid", paidAt: existing.paidAt || new Date() }),
+      },
+      include: { courier: true, customer: true, seller: true },
     });
 
     const enrichedItems = await enrichItems(order.items);

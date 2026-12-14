@@ -24,6 +24,9 @@ const updateProfileSchema = z.object({
   email: z.string().email().optional(),
   phone: z.string().optional(),
   avatarUrl: z.string().url().optional(),
+  campus: z.string().optional(),
+  dormBlock: z.string().optional(),
+  dormRoom: z.string().optional(),
 });
 
 const changePasswordSchema = z.object({
@@ -48,6 +51,21 @@ const sanitize = (user) => ({
   phone: user.phone,
   role: user.role,
   avatarUrl: user.avatarUrl || null,
+  campus: user.campus || undefined,
+  dormBlock: user.dormBlock || undefined,
+  dormRoom: user.dormRoom || undefined,
+  staffOrStudentId: user.staffOrStudentId || undefined,
+  ...(user.sellerProfile
+    ? {
+        sellerProfile: {
+          ...user.sellerProfile,
+          subscriptionExpiry:
+            user.sellerProfile.subscriptionExpiry instanceof Date
+              ? user.sellerProfile.subscriptionExpiry.toISOString()
+              : user.sellerProfile.subscriptionExpiry,
+        },
+      }
+    : {}),
   createdAt: user.createdAt,
 });
 
@@ -106,9 +124,64 @@ const createUserWithRole = async (req, res, targetRole) => {
 exports.signup = (req, res) => createUserWithRole(req, res, "customer");
 
 // ═══════════════════════════════════════════
-// PUBLIC — REGISTER SELLER
+// ADMIN — CREATE USER (SELLER / RIDER / STAFF)
 // ═══════════════════════════════════════════
-exports.registerSeller = (req, res) => createUserWithRole(req, res, "seller");
+const adminCreateUserSchema = signupSchema.extend({
+  role: z.enum(["customer", "courier", "rider", "seller", "admin"]).default("seller"),
+  campus: z.string().optional(),
+  staffOrStudentId: z.string().optional(),
+});
+
+exports.createUserByAdmin = async (req, res) => {
+  const parsed = adminCreateUserSchema.safeParse({
+    ...req.body,
+    role: req.body?.role ? String(req.body.role).toLowerCase() : "seller",
+  });
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid input",
+      errors: parsed.error.flatten(),
+    });
+  }
+
+  const { name, email, password, phone, role, campus, staffOrStudentId } = parsed.data;
+
+  try {
+    const normalizedEmail = email.toLowerCase().trim();
+    const exists = await prisma.user.findUnique({
+      where: { email: normalizedEmail },
+    });
+
+    if (exists) {
+      return res
+        .status(409)
+        .json({ success: false, message: "Email already in use" });
+    }
+
+    const hash = await bcrypt.hash(password, 10);
+
+    const user = await prisma.user.create({
+      data: {
+        name: name.trim(),
+        email: normalizedEmail,
+        password: hash,
+        phone: phone || null,
+        role,
+        campus: campus || null,
+        staffOrStudentId: staffOrStudentId || null,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      data: sanitize(user),
+    });
+  } catch (e) {
+    console.error("Admin create user error:", e);
+    res.status(500).json({ success: false, message: "Failed to create user" });
+  }
+};
 
 // ═══════════════════════════════════════════
 // PUBLIC — LOGIN
@@ -128,6 +201,7 @@ exports.login = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
+      include: { sellerProfile: true },
     });
 
     if (!user) {
@@ -163,6 +237,7 @@ exports.me = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
+      include: { sellerProfile: true },
     });
 
     if (!user) {
@@ -191,7 +266,7 @@ exports.updateProfile = async (req, res) => {
     });
   }
 
-  const { name, email, phone, avatarUrl } = parsed.data;
+  const { name, email, phone, avatarUrl, campus, dormBlock, dormRoom } = parsed.data;
 
   try {
     if (email) {
@@ -212,8 +287,12 @@ exports.updateProfile = async (req, res) => {
         ...(name !== undefined && { name: name.trim() }),
         ...(email !== undefined && { email: email.toLowerCase().trim() }),
         ...(phone !== undefined && { phone }),
-        ...(avatarUrl !== undefined && { avatarUrl }), 
+        ...(avatarUrl !== undefined && { avatarUrl }),
+        ...(campus !== undefined && { campus }),
+        ...(dormBlock !== undefined && { dormBlock }),
+        ...(dormRoom !== undefined && { dormRoom }),
       },
+      include: { sellerProfile: true },
     });
 
     res.json({ success: true, user: sanitize(user) });
@@ -275,6 +354,7 @@ exports.changePassword = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
+      include: { sellerProfile: true },
     });
 
     if (!user) {
@@ -372,7 +452,11 @@ exports.getAllUsers = async (req, res) => {
         email: true,
         phone: true,
         role: true,
-        avatarUrl: true, 
+        avatarUrl: true,
+        campus: true,
+        dormBlock: true,
+        dormRoom: true,
+        staffOrStudentId: true,
         createdAt: true,
       },
       orderBy: { createdAt: "desc" },

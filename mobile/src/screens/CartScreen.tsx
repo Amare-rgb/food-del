@@ -14,14 +14,16 @@ import { useApp, CartItem } from '../context/AppContext';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
 import { formatPrice } from '../utils/format';
 
-const DELIVERY_FEE = 150; // ETB
+const DEFAULT_DELIVERY_FEE = 15; // ETB
 const VAT_ENABLED = false;
 const VAT_RATE = 0.15;
 
 const CartScreen = ({ navigation }: any) => {
-  const { cart, cartTotal, updateQuantity, removeFromCart, clearCart } = useApp();
+  const { cart, cartTotal, updateQuantity, removeFromCart, clearCart, products, sellers } = useApp();
 
-  const delivery = cart.length > 0 ? DELIVERY_FEE : 0;
+  const firstProduct = cart[0] ? products.find((p) => p.id === cart[0].foodId) : undefined;
+  const cartSeller = firstProduct ? sellers.find((s) => s.id === firstProduct.sellerId) : undefined;
+  const delivery = cart.length > 0 ? Number(cartSeller?.deliveryFee ?? DEFAULT_DELIVERY_FEE) : 0;
   const vat = VAT_ENABLED ? cartTotal * VAT_RATE : 0;
   const total = cartTotal + delivery + vat;
 

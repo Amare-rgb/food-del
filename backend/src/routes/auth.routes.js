@@ -9,7 +9,6 @@ const { upload } = require("../middleware/upload");
 // ═══════════════════════════════════════════
 router.post("/signup", authController.signup);
 router.post("/register", authController.signup); // Alias
-router.post("/register-seller", authController.registerSeller);
 router.post("/login", authController.login);
 
 // ═══════════════════════════════════════════
@@ -35,6 +34,7 @@ router.post("/fcm-token", authenticate, authController.saveFcmToken);
 // ADMIN ONLY
 // ═══════════════════════════════════════════
 router.get("/users", authenticate, requireRole("admin"), authController.getAllUsers);
+router.post("/users", authenticate, requireRole("admin"), authController.createUserByAdmin);
 router.put("/users/:id/role", authenticate, requireRole("admin"), authController.updateUserRole);
 router.delete("/users/:id", authenticate, requireRole("admin"), authController.deleteUser);
 

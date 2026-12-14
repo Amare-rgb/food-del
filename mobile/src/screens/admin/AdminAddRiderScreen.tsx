@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,23 +17,30 @@ import { useApp } from '../../context/AppContext';
 import { UOG_CAMPUSES, UOG_THEME } from '../../data/campusData';
 import type { UoGCampus } from '../../types/types';
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const AdminAddRiderScreen = ({ navigation }: any) => {
   const { riders, registerRider } = useApp();
 
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [staffOrStudentId, setStaffOrStudentId] = useState('');
   const [campus, setCampus] = useState<UoGCampus | string>('Tewodros');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const handleCreateRider = () => {
+  const handleCreateRider = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
     if (!name.trim()) return setErrorMsg('Full Name is required.');
+    if (!EMAIL_RE.test(email.trim())) {
+      return setErrorMsg('Please enter a valid rider login email.');
+    }
     if (!phone.trim() || phone.trim().length < 9) {
       return setErrorMsg('Please enter a valid phone number.');
     }
@@ -43,21 +51,31 @@ const AdminAddRiderScreen = ({ navigation }: any) => {
       return setErrorMsg('Password must be at least 6 characters.');
     }
 
-    const created = registerRider({
-      name,
-      phone,
-      staffOrStudentId,
-      campus,
-      password,
-    });
+    setSubmitting(true);
+    try {
+      const normalizedEmail = email.trim().toLowerCase();
+      const created = await registerRider({
+        name,
+        email: normalizedEmail,
+        phone,
+        staffOrStudentId,
+        campus,
+        password,
+      });
 
-    setName('');
-    setPhone('');
-    setStaffOrStudentId('');
-    setPassword('');
-    setSuccessMsg(
-      `Registered Rider ${created.name} (role: ${created.role}) on ${created.campus} Campus.`
-    );
+      setName('');
+      setEmail('');
+      setPhone('');
+      setStaffOrStudentId('');
+      setPassword('');
+      setSuccessMsg(
+        `Registered Rider ${created.name} (${normalizedEmail}) on ${created.campus} Campus.`
+      );
+    } catch (e: any) {
+      setErrorMsg(e?.response?.data?.message || e?.message || 'Failed to register rider.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -111,6 +129,17 @@ const AdminAddRiderScreen = ({ navigation }: any) => {
               placeholderTextColor={UOG_THEME.textMuted}
               value={name}
               onChangeText={setName}
+            />
+
+            <Text style={styles.label}>Rider Login Email</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. rider@uogdelivery.local"
+              placeholderTextColor={UOG_THEME.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              value={email}
+              onChangeText={setEmail}
             />
 
             <Text style={styles.label}>Phone Number</Text>
@@ -174,12 +203,19 @@ const AdminAddRiderScreen = ({ navigation }: any) => {
             </View>
 
             <TouchableOpacity
-              style={styles.submitBtn}
+              style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
               onPress={handleCreateRider}
+              disabled={submitting}
               activeOpacity={0.85}
             >
-              <Ionicons name="person-add" size={18} color="#FFFFFF" />
-              <Text style={styles.submitText}>Create Rider Account</Text>
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <Ionicons name="person-add" size={18} color="#FFFFFF" />
+                  <Text style={styles.submitText}>Create Rider Account</Text>
+                </>
+              )}
             </TouchableOpacity>
           </View>
 

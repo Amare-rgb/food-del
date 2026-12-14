@@ -27,7 +27,6 @@ import OrdersScreen from '../screens/OrdersScreen';
 import FavoritesScreen from '../screens/FavoritesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import EditProfileScreen from '../screens/EditProfileScreen';
-import SellerRegisterScreen from '../screens/seller/SellerRegisterScreen';
 
 // ─── Role Navigators ───
 import AdminDrawerNavigator from './AdminDrawerNavigator';
@@ -45,7 +44,6 @@ export type CustomerSubStackParamList = {
   FoodDetail: { food?: any; foodId?: string };
   Favorites: undefined;
   EditProfile: undefined;
-  SellerRegister: undefined;
 };
 
 export type RootStackParamList = CustomerSubStackParamList & {
@@ -167,7 +165,6 @@ const AppNavigator: React.FC = () => {
           <Stack.Screen name="CustomerTabs" component={CustomerTabs} />
           <Stack.Screen name="CampusDetail" component={CampusDetailScreen} />
           <Stack.Screen name="LoungeDetail" component={LoungeDetailScreen} />
-          <Stack.Screen name="SellerRegister" component={SellerRegisterScreen} />
           <Stack.Screen name="FoodDetail" component={FoodDetailScreen} />
           <Stack.Screen name="Checkout" component={CheckoutScreen} />
           <Stack.Screen name="ChapaPayment" component={ChapaPaymentScreen} />

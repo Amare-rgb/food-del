@@ -29,8 +29,8 @@ const SellerProductsScreen = ({ navigation }: any) => {
   const [confirmDelete, setConfirmDelete] = useState<Product | null>(null);
 
   const ownProducts = useMemo(
-    () => products.filter((p) => p.sellerId === activeSeller.id),
-    [products, activeSeller.id]
+    () => (activeSeller ? products.filter((p) => p.sellerId === activeSeller.id) : []),
+    [products, activeSeller?.id]
   );
 
   const stockStats = useMemo(() => {
@@ -140,7 +140,7 @@ const SellerProductsScreen = ({ navigation }: any) => {
         <View style={styles.headerTopRow}>
           <View>
             <Text style={styles.headerTitle}>Menu & Products</Text>
-            <Text style={styles.headerSub}>{activeSeller.businessName}</Text>
+            <Text style={styles.headerSub}>{activeSeller?.businessName || 'Campus Store'}</Text>
           </View>
           <TouchableOpacity
             style={styles.addBtn}
@@ -241,7 +241,7 @@ const SellerProductsScreen = ({ navigation }: any) => {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Delete Product?</Text>
             <Text style={styles.modalBody}>
-              Remove "{confirmDelete?.name}" from {activeSeller.businessName}?
+              Remove "{confirmDelete?.name}" from {activeSeller?.businessName || 'Campus Store'}?
             </Text>
             <View style={styles.modalActions}>
               <TouchableOpacity

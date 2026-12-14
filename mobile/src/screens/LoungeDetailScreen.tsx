@@ -22,21 +22,18 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
     useApp();
   const [searchQuery, setSearchQuery] = useState('');
 
-  const seller: SellerProfile = useMemo(() => {
+  const seller: SellerProfile | undefined = useMemo(() => {
     const lookupId =
       route?.params?.seller?.id ||
       route?.params?.sellerId ||
       route?.params?.loungeId;
-    return (
-      sellers.find((s) => s.id === lookupId) ||
-      route?.params?.seller ||
-      sellers[0]
-    );
+    return sellers.find((s) => s.id === lookupId) || route?.params?.seller;
   }, [route?.params, sellers]);
 
   const sellerProducts = useMemo<Product[]>(() => {
+    if (!seller?.id) return [];
     return products.filter((p) => p.sellerId === seller.id);
-  }, [products, seller.id]);
+  }, [products, seller?.id]);
 
   const visibleProducts = useMemo<Product[]>(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -54,7 +51,7 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
     cart.find((c) => c.foodId === productId)?.quantity || 0;
 
   const handleAdd = async (item: Product) => {
-    if (!seller.isOpen || !item.inStock) return;
+    if (!seller?.isOpen || !item.inStock) return;
     await addToCart({
       foodId: item.id,
       name: item.name,
@@ -62,6 +59,25 @@ const LoungeDetailScreen = ({ route, navigation }: any) => {
       imageUrl: item.imageUrl || item.image,
     });
   };
+
+  if (!seller) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.header}>
+          <View style={styles.headerTopRow}>
+            <TouchableOpacity style={styles.iconBtn} onPress={() => navigation.goBack()}>
+              <Ionicons name="arrow-back" size={22} color={UOG_THEME.textDark} />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Store Unavailable</Text>
+          </View>
+        </View>
+        <View style={[styles.emptyCard, { margin: 16 }]}>
+          <Text style={styles.emptyText}>This lounge or shop is currently unavailable.</Text>
+        </View>
+        <CustomerBottomBar activeTab="Home" />
+      </SafeAreaView>
+    );
+  }
 
   const bannerUri = seller.bannerUrl || seller.imageUrl;
 

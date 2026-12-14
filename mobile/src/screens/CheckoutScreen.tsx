@@ -35,14 +35,13 @@ const PAYMENT_METHODS: {
   },
 ];
 
-// Match CartScreen — keep these identical
-const DELIVERY_FEE = 150;
+const DEFAULT_DELIVERY_FEE = 15;
 const VAT_ENABLED = false;
 const VAT_RATE = 0.15;
 
-// Default Addis Ababa coordinates — used when no GPS is available
-const DEFAULT_LAT = 9.0192;
-const DEFAULT_LNG = 38.7525;
+// Default Gondar (UoG) coordinates — used when no GPS is available
+const DEFAULT_LAT = 12.603;
+const DEFAULT_LNG = 37.4521;
 
 /**
  * Normalize Ethiopian phone numbers to 09xxxxxxxx / 07xxxxxxxx.
@@ -79,13 +78,30 @@ const normalizeEthPhone = (raw: string): string | null => {
 };
 
 const CheckoutScreen = ({ route, navigation }: any) => {
-  const { delivery = DELIVERY_FEE } = route.params || {};
-  const { placeOrder, cart, cartTotal } = useApp();
+  const {
+    placeOrder,
+    cart,
+    cartTotal,
+    user,
+    campus,
+    dormBlock,
+    dormRoom,
+    products,
+    sellers,
+  } = useApp();
+
+  const firstProduct = cart[0] ? products.find((p) => p.id === cart[0].foodId) : undefined;
+  const cartSeller = firstProduct ? sellers.find((s) => s.id === firstProduct.sellerId) : undefined;
+  const { delivery = Number(cartSeller?.deliveryFee ?? DEFAULT_DELIVERY_FEE) } = route.params || {};
+
+  const initialAddress = dormBlock
+    ? `${campus} Campus, ${dormBlock}${dormRoom ? `, Room ${dormRoom}` : ''}`
+    : `${campus} Campus`;
 
   const [payment, setPayment] = useState<PaymentMethod>('cash');
-  const [phone, setPhone] = useState('');
-  const [street, setStreet] = useState('');
-  const [city, setCity] = useState('Addis Ababa');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [street, setStreet] = useState(initialAddress);
+  const [city, setCity] = useState('Gondar');
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -124,6 +140,8 @@ const CheckoutScreen = ({ route, navigation }: any) => {
         deliveryLat: DEFAULT_LAT,
         deliveryLng: DEFAULT_LNG,
         deliveryAddr: `${street.trim()}, ${city.trim()}`,
+        deliveryCampus: String(campus),
+        deliveryFee: computedDelivery,
         notes: notes.trim() || undefined,
       });
 
@@ -246,7 +264,7 @@ const CheckoutScreen = ({ route, navigation }: any) => {
 
           <TextInput
             style={styles.input}
-            placeholder="Street address (e.g. Bole Road, Kazanchis)"
+            placeholder="Campus / Dorm Block & Room (e.g. Tewodros Block 14)"
             value={street}
             onChangeText={setStreet}
             placeholderTextColor={COLORS.gray}

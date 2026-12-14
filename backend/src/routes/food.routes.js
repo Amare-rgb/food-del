@@ -13,33 +13,33 @@ const { authenticate, requireRole } = require("../middleware/auth");
 // ─── Public ───
 router.get("/", getFoods);
 
-// ─── Admin only ───
+// ─── Admin & Seller ───
 
 // ✅ FIX: Placed /upload BEFORE /:id so Express doesn't confuse "upload" with an ID
 router.post(
   "/upload",
   authenticate,
-  requireRole("admin"),
+  requireRole("admin", "seller"),
   upload.single("image"),
   uploadFoodImage
 );
 
-// ✅ Create Food 
+// ✅ Create Food
 // (Controller handles req.body.imageUrl if no file, or req.file.path if file uploaded)
 router.post(
   "/",
   authenticate,
-  requireRole("admin"),
-  upload.single("image"),   
-  createFood                
+  requireRole("admin", "seller"),
+  upload.single("image"),
+  createFood
 );
 
 // ✅ Update Food
 router.put(
   "/:id",
   authenticate,
-  requireRole("admin"),
-  upload.single("image"),   
+  requireRole("admin", "seller"),
+  upload.single("image"),
   updateFood
 );
 
@@ -47,7 +47,7 @@ router.put(
 router.delete(
   "/:id",
   authenticate,
-  requireRole("admin"),
+  requireRole("admin", "seller"),
   deleteFood
 );
 

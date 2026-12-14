@@ -14,6 +14,7 @@ const orderRoutes = require("./src/routes/orders.routes");
 const gpsRoutes = require("./src/routes/gps.routes");
 const categoryRoutes = require("./src/routes/category.routes");
 const foodRoutes = require("./src/routes/food.routes");
+const sellerRoutes = require("./src/routes/seller.routes");
 const paymentRoutes = require("./src/routes/payment.routes"); // 💳 Chapa
 
 // ✅ The app only uses these 3 statuses (all exist in the OrderStatus enum)
@@ -87,6 +88,9 @@ console.log("   ✅ /api/categories");
 
 app.use("/api/foods", foodRoutes);
 console.log("   ✅ /api/foods");
+
+app.use("/api/sellers", sellerRoutes);
+console.log("   ✅ /api/sellers");
 
 app.use("/api/payments", paymentRoutes);
 console.log("   ✅ /api/payments");

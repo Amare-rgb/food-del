@@ -11,6 +11,7 @@ export type OrderStatus =
   | "approved"
   | "rejected"
   | "preparing"
+  | "ready_for_pickup"
   | "picked_up"
   | "on_the_way"
   | "delivered"
@@ -36,6 +37,8 @@ export interface CreateOrderPayload {
   paymentMethod?: PaymentMethod;
   deliveryAddress?: DeliveryAddress;
   deliveryAddr?: string;
+  deliveryCampus?: string;
+  deliveryFee?: number;
   deliveryLat?: number;
   deliveryLng?: number;
   notes?: string;
@@ -52,6 +55,10 @@ export const orderService = {
   // ── List mine (customer's own or courier's own) ──
   getMyOrders: (params?: { status?: OrderStatus; page?: number; limit?: number }) =>
     api.get("/orders/my", { params }).then((r) => r.data),
+
+  // ── List seller orders ──
+  getSellerOrders: () =>
+    api.get("/orders/seller").then((r) => r.data),
 
   // ── Get one ──
   getOne: (id: string) =>

@@ -291,18 +291,6 @@ const LoginScreen = ({ route, navigation }: any) => {
               </Text>
             </Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.sellerLinkBox}
-            onPress={() => navigation?.navigate('SellerRegister')}
-            disabled={loading}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="storefront-outline" size={17} color="#1B5E20" />
-            <Text style={styles.sellerLinkText}>
-              Selling on campus? <Text style={styles.sellerLinkBold}>Register as a Seller →</Text>
-            </Text>
-          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -393,18 +381,6 @@ const styles = StyleSheet.create({
     marginBottom: SIZES.md,
   },
   errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#B91C1C' },
-  sellerLinkBox: {
-    marginTop: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#E8F5E9',
-  },
-  sellerLinkText: { fontSize: 13, color: '#1F2937' },
-  sellerLinkBold: { fontWeight: '800', color: '#1B5E20' },
 });
 
 export default LoginScreen;

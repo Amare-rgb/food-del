@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
 
 import { useApp } from '../context/AppContext';
 import { UOG_THEME } from '../data/campusData';
@@ -62,8 +61,6 @@ const MenuRow: React.FC<MenuRowProps> = ({
 );
 
 const ProfileScreen = ({ navigation }: any) => {
-  const rootNav = useNavigation<any>();
-  const nav = navigation || rootNav;
   const {
     user,
     logout,
@@ -107,15 +104,6 @@ const ProfileScreen = ({ navigation }: any) => {
     navigation.navigate('CustomerTabs', { screen: 'Orders' });
   };
 
-  const handleBecomeSeller = () => {
-    const parent = nav.getParent?.();
-    if (parent) {
-      parent.navigate('SellerRegister');
-    } else {
-      nav.navigate('SellerRegister');
-    }
-  };
-
   const handleSettings = () => {
     if (!isGuest) {
       navigation.navigate('EditProfile');
@@ -132,7 +120,7 @@ const ProfileScreen = ({ navigation }: any) => {
     setInfoModal({
       visible: true,
       title: 'About UoG Campus Delivery',
-      body: 'Fast, student-friendly food, stationery & mini-shop delivery across University of Gondar campuses (Tewodros, Maraki, Atse Fasil, and GC).\n\nSupport: +251 900 000 000',
+      body: 'Fast, student-friendly food, stationery & mini-shop delivery across University of Gondar campuses (Tewodros, Maraki, and Atse Fasil).',
     });
   };
 
@@ -204,14 +192,6 @@ const ProfileScreen = ({ navigation }: any) => {
             label="Liked"
             subtitle="Favorite foods & lounges"
             onPress={() => navigation.navigate('Favorites')}
-          />
-          <View style={styles.divider} />
-          <MenuRow
-            icon="storefront-outline"
-            label="Become a Seller"
-            subtitle="Open your UoG lounge or campus shop"
-            badgeText="Earn"
-            onPress={handleBecomeSeller}
           />
           {isApprovedSeller && (
             <React.Fragment>

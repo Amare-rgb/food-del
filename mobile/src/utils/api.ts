@@ -190,6 +190,7 @@ export const ENDPOINTS = {
   AVATAR: "/auth/avatar",
   FCM_TOKEN: "/auth/fcm-token",
   FOODS: "/foods",
+  SELLERS: "/sellers",
   CATEGORIES: "/categories",
   MY_ORDERS: "/orders/my",
   ALL_ORDERS: "/orders/all",

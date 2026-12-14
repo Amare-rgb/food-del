@@ -33,8 +33,8 @@ const SellerDashboardScreen = ({ navigation }: any) => {
   const [notice, setNotice] = useState<string | null>(null);
 
   const sellerProducts = useMemo(
-    () => products.filter((p) => p.sellerId === activeSeller.id),
-    [products, activeSeller.id]
+    () => (activeSeller ? products.filter((p) => p.sellerId === activeSeller.id) : []),
+    [products, activeSeller?.id]
   );
 
   const inStockCount = useMemo(
@@ -43,8 +43,8 @@ const SellerDashboardScreen = ({ navigation }: any) => {
   );
 
   const sellerOrders = useMemo(
-    () => campusOrders.filter((o) => o.sellerId === activeSeller.id),
-    [campusOrders, activeSeller.id]
+    () => (activeSeller ? campusOrders.filter((o) => o.sellerId === activeSeller.id) : []),
+    [campusOrders, activeSeller?.id]
   );
 
   const incomingOrders = useMemo(
@@ -89,12 +89,12 @@ const SellerDashboardScreen = ({ navigation }: any) => {
   );
 
   const subInfo = useMemo(() => {
-    const expiryDate = new Date(activeSeller.subscriptionExpiry);
+    const expiryDate = new Date(activeSeller?.subscriptionExpiry || 0);
     const diff = expiryDate.getTime() - Date.now();
     const daysLeft = Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
-    const totalCycle = activeSeller.subscriptionPlan === 'Quarterly' ? 90 : 30;
+    const totalCycle = activeSeller?.subscriptionPlan === 'Quarterly' ? 90 : 30;
     const progressPct = Math.min(100, Math.round((daysLeft / totalCycle) * 100));
-    const formattedExpiry = Number.isFinite(expiryDate.getTime())
+    const formattedExpiry = Number.isFinite(expiryDate.getTime()) && expiryDate.getTime() > 0
       ? expiryDate.toLocaleDateString('en-US', {
           month: 'short',
           day: 'numeric',
@@ -108,7 +108,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
       progressPct,
       formattedExpiry,
     };
-  }, [activeSeller.subscriptionExpiry, activeSeller.subscriptionPlan]);
+  }, [activeSeller?.subscriptionExpiry, activeSeller?.subscriptionPlan]);
 
   const showNotice = (msg: string) => {
     setNotice(msg);
@@ -117,14 +117,32 @@ const SellerDashboardScreen = ({ navigation }: any) => {
     }, 3000);
   };
 
-  const handleOrderStatus = (
+  const handleOrderStatus = async (
     order: Order,
     status: Order['status'],
     label: string
   ) => {
-    updateCampusOrderStatus(order.id, status);
-    showNotice(`Order #${order.id.slice(-6).toUpperCase()} marked ${label}.`);
+    try {
+      await updateCampusOrderStatus(order.id, status);
+      showNotice(`Order #${order.id.slice(-6).toUpperCase()} marked ${label}.`);
+    } catch (e: any) {
+      showNotice(e?.message || 'Could not update order status.');
+    }
   };
+
+  if (!activeSeller) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={[styles.heroHeader, { margin: 16, alignItems: 'center', gap: 8 }]}>
+          <Ionicons name="storefront-outline" size={38} color={UOG_THEME.green} />
+          <Text style={styles.loungeName}>No Storefront Linked</Text>
+          <Text style={[styles.loungeMeta, { textAlign: 'center' }]}>
+            Ask an Admin to create or link your Campus Seller storefront profile.
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

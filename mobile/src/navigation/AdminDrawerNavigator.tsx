@@ -10,6 +10,7 @@ import AdminOrdersScreen from '../screens/admin/AdminOrdersScreen';
 import AdminFoodsScreen from '../screens/admin/AdminFoodsScreen';
 import AdminUsersScreen from '../screens/admin/AdminUsersScreen';
 import AdminSellersScreen from '../screens/admin/AdminSellersScreen';
+import AdminAddSellerScreen from '../screens/admin/AdminAddSellerScreen';
 import AdminAddRiderScreen from '../screens/admin/AdminAddRiderScreen';
 import AdminSettingsScreen from '../screens/admin/AdminSettingsScreen';
 import { COLORS } from '../utils/theme';
@@ -20,6 +21,7 @@ export type AdminDrawerParamList = {
   AdminFoods: undefined;
   AdminUsers: undefined;
   AdminSellers: undefined;
+  AdminAddSeller: undefined;
   AdminAddRider: undefined;
   AdminSettings: undefined;
 };
@@ -68,6 +70,11 @@ const AdminDrawerNavigator: React.FC = () => {
         name="AdminSellers"
         component={asScreen(AdminSellersScreen)}
         options={{ title: 'Sellers' }}
+      />
+      <Drawer.Screen
+        name="AdminAddSeller"
+        component={asScreen(AdminAddSellerScreen)}
+        options={{ title: 'Add Seller' }}
       />
       <Drawer.Screen
         name="AdminAddRider"

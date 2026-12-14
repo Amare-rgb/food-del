@@ -34,27 +34,27 @@ const SellerAccountScreen: React.FC = () => {
   const [renewModal, setRenewModal] = useState(false);
   const [signOutModal, setSignOutModal] = useState(false);
 
-  const [phoneInput, setPhoneInput] = useState(activeSeller.phone || '');
+  const [phoneInput, setPhoneInput] = useState(activeSeller?.phone || '');
   const [payoutInput, setPayoutInput] = useState(
-    activeSeller.payoutPhone || activeSeller.phone || ''
+    activeSeller?.payoutPhone || activeSeller?.phone || ''
   );
   const [hoursInput, setHoursInput] = useState(
-    activeSeller.operatingHours || '07:30 AM - 09:30 PM'
+    activeSeller?.operatingHours || '07:30 AM - 09:30 PM'
   );
   const [timeInput, setTimeInput] = useState(
-    activeSeller.deliveryTime || '15-20 mins'
+    activeSeller?.deliveryTime || '15-20 mins'
   );
   const [feeInput, setFeeInput] = useState(
-    String(activeSeller.deliveryFee ?? 15)
+    String(activeSeller?.deliveryFee ?? 15)
   );
-  const [descInput, setDescInput] = useState(activeSeller.description || '');
+  const [descInput, setDescInput] = useState(activeSeller?.description || '');
   const [selectedPlan, setSelectedPlan] = useState<'Monthly' | 'Quarterly'>('Monthly');
 
-  const isOpen = activeSeller.isOpen;
-  const storeName = activeSeller.businessName || user?.name || 'My Campus Store';
+  const isOpen = Boolean(activeSeller?.isOpen);
+  const storeName = activeSeller?.businessName || user?.name || 'My Campus Store';
 
   const sub = useMemo(() => {
-    if (!activeSeller.subscriptionExpiry) {
+    if (!activeSeller?.subscriptionExpiry) {
       return { active: false, label: 'Pending Activation', daysLeft: 0, expiryStr: '-' };
     }
     const expiryDate = new Date(activeSeller.subscriptionExpiry);
@@ -72,9 +72,10 @@ const SellerAccountScreen: React.FC = () => {
           })
         : '-',
     };
-  }, [activeSeller.subscriptionExpiry]);
+  }, [activeSeller?.subscriptionExpiry]);
 
   const openEditModal = () => {
+    if (!activeSeller) return;
     setPhoneInput(activeSeller.phone || '');
     setPayoutInput(activeSeller.payoutPhone || activeSeller.phone || '');
     setHoursInput(activeSeller.operatingHours || '07:30 AM - 09:30 PM');
@@ -84,9 +85,10 @@ const SellerAccountScreen: React.FC = () => {
     setEditModal(true);
   };
 
-  const handleSaveStoreInfo = () => {
+  const handleSaveStoreInfo = async () => {
+    if (!activeSeller) return;
     const parsedFee = Number(feeInput);
-    updateSellerProfile(activeSeller.id, {
+    await updateSellerProfile(activeSeller.id, {
       phone: phoneInput.trim() || activeSeller.phone,
       payoutPhone: payoutInput.trim() || phoneInput.trim() || activeSeller.phone,
       operatingHours: hoursInput.trim() || '07:30 AM - 09:30 PM',
@@ -96,6 +98,29 @@ const SellerAccountScreen: React.FC = () => {
     });
     setEditModal(false);
   };
+
+  if (!activeSeller) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.topHeader}>
+          <Text style={styles.topTitle}>Store Account</Text>
+        </View>
+        <View style={[styles.card, { margin: 16 }]}>
+          <Text style={styles.cardTitle}>No Storefront Linked</Text>
+          <Text style={styles.cardSub}>
+            Contact Admin to assign your campus lounge or shop storefront.
+          </Text>
+          <TouchableOpacity
+            style={[styles.logoutBtn, { marginTop: 14 }]}
+            onPress={() => logout()}
+          >
+            <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+            <Text style={styles.logoutBtnText}>Sign Out</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>

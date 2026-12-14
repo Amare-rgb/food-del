@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,13 +10,13 @@ import {
   TextInput,
   RefreshControl,
   Modal,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { useApp } from '../context/AppContext';
-import { apiClient, ENDPOINTS, API_URL } from '../utils/api';
 import {
   UOG_CAMPUSES,
   UOG_THEME,
@@ -39,24 +39,6 @@ const POPULAR_MARKET_CATEGORIES = new Set([
   'beverages',
   'juice',
 ]);
-
-const SERVER_URL = API_URL.replace(/\/api\/?$/, '');
-
-const getImageUri = (path?: string | null): string | null => {
-  if (!path || !path.trim()) return null;
-  if (/^(https?:|file:|content:|data:)/i.test(path)) return path;
-  return `${SERVER_URL}${path.startsWith('/') ? '' : '/'}${path}`;
-};
-
-const toList = (res: any, key?: string): any[] => {
-  if (!res) return [];
-  if (Array.isArray(res)) return res;
-  if (Array.isArray(res?.data)) return res.data;
-  if (key && Array.isArray(res?.[key])) return res[key];
-  if (key && Array.isArray(res?.data?.[key])) return res.data[key];
-  if (Array.isArray(res?.results)) return res.results;
-  return [];
-};
 
 /**
  * Interleave products across different campus lounges and shops so Popular Market
@@ -90,6 +72,8 @@ const HomeScreen = ({ navigation }: any) => {
     user,
     token,
     refreshUser,
+    refreshCatalog,
+    catalogLoading,
     cart,
     addToCart,
     setCampus,
@@ -97,7 +81,6 @@ const HomeScreen = ({ navigation }: any) => {
     products,
   } = useApp();
 
-  const [backendProducts, setBackendProducts] = useState<Product[]>([]);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [notifModalVisible, setNotifModalVisible] = useState(false);
@@ -107,58 +90,18 @@ const HomeScreen = ({ navigation }: any) => {
     [sellers]
   );
 
-  const fetchPopularMarket = useCallback(async () => {
-    try {
-      const res = await apiClient.get<any>(ENDPOINTS.FOODS);
-      const list = toList(res, 'foods');
-      if (list.length === 0) return;
-
-      const activeList = sellers.filter((s) => isSellerVisible(s));
-      const mapped: Product[] = list.map((f: any, idx: number) => {
-        const assignedSeller =
-          activeList.find((s) => s.id === f.sellerId) ||
-          activeList[idx % Math.max(1, activeList.length)];
-        return {
-          id: String(f.id || f._id),
-          _id: String(f._id || f.id),
-          sellerId: assignedSeller?.id || 'seller-tewodros-lounge',
-          sellerName: f.sellerName || assignedSeller?.businessName || 'Tewodros Lounge',
-          sellerCampus: f.sellerCampus || assignedSeller?.campus || 'Tewodros',
-          name: f.name,
-          description: f.description,
-          price: Number(f.price || 0),
-          category: f.category?.name || f.category || 'Lunch',
-          imageUrl: getImageUri(f.imageUrl || f.image) || undefined,
-          inStock: f.isAvailable !== false && f.inStock !== false,
-          isNew: Boolean(f.isNew),
-          isPopular: Boolean(f.isPopular),
-          isMostSold: Boolean(f.isMostSold),
-          rating: Number(f.rating ?? 4.6),
-        };
-      });
-      setBackendProducts(mapped);
-    } catch {
-      // Fall back silently to active campus lounges/shops catalog
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, [sellers]);
-
-  useEffect(() => {
-    fetchPopularMarket();
-  }, [fetchPopularMarket]);
-
   useFocusEffect(
     useCallback(() => {
-      fetchPopularMarket();
+      refreshCatalog();
       if (token) refreshUser?.();
-    }, [token, fetchPopularMarket])
+    }, [token, refreshCatalog])
   );
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setIsRefreshing(true);
-    fetchPopularMarket();
-    if (token) refreshUser?.();
+    await refreshCatalog();
+    if (token) await refreshUser?.();
+    setIsRefreshing(false);
   };
 
   const campusStats = useMemo(() => {
@@ -204,15 +147,11 @@ const HomeScreen = ({ navigation }: any) => {
   }, [visibleSellers, query]);
 
   const allMarketProducts = useMemo<Product[]>(() => {
-    const campusItems = products.filter(
-      (p) => p.inStock && sellerById.has(p.sellerId)
+    const activeItems = products.filter(
+      (p) => p.inStock && p.sellerId && sellerById.has(p.sellerId)
     );
-    const seen = new Set(campusItems.map((p) => p.id));
-    const extraBackend = backendProducts.filter(
-      (p) => p.inStock && sellerById.has(p.sellerId) && !seen.has(p.id)
-    );
-    return interleaveByVendor([...campusItems, ...extraBackend]);
-  }, [products, backendProducts, sellerById]);
+    return interleaveByVendor(activeItems);
+  }, [products, sellerById]);
 
   const popularMarketProducts = useMemo<Product[]>(() => {
     if (query) {
@@ -402,7 +341,12 @@ const HomeScreen = ({ navigation }: any) => {
         </View>
 
         <View style={styles.grid}>
-          {popularMarketProducts.length > 0 ? (
+          {catalogLoading && products.length === 0 ? (
+            <View style={[styles.emptyCard, { width: '100%', gap: 8 }]}>
+              <ActivityIndicator size="small" color={UOG_THEME.green} />
+              <Text style={styles.emptyText}>Loading campus market items...</Text>
+            </View>
+          ) : popularMarketProducts.length > 0 ? (
             popularMarketProducts.map((item) => (
               <View key={item.id} style={styles.gridCell}>
                 <ProductGridCard

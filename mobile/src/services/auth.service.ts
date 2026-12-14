@@ -24,6 +24,9 @@ export const authService = {
     email?: string;
     phone?: string;
     avatarUrl?: string; // full Cloudinary HTTPS URL
+    campus?: string;
+    dormBlock?: string;
+    dormRoom?: string;
   }) => api.put("/auth/profile", data).then((r: any) => r.data),
 
   changePassword: (data: {

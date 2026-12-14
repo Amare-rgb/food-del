@@ -81,8 +81,10 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Active Campus Route</Text>
         <View style={styles.etaBadge}>
-          <Ionicons name="time-outline" size={14} color={UOG_THEME.green} />
-          <Text style={styles.etaText}>~12 mins</Text>
+          <Ionicons name="location-outline" size={14} color={UOG_THEME.green} />
+          <Text style={styles.etaText}>
+            {activeOrder.campus ? `${activeOrder.campus} Campus` : 'Active'}
+          </Text>
         </View>
       </View>
 

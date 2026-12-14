@@ -82,7 +82,7 @@ const RiderTasksScreen = ({ navigation }: any) => {
             <View style={{ flex: 1 }}>
               <Text style={styles.pointLabel}>PICKUP LOUNGE</Text>
               <Text style={styles.pointValue}>
-                {item.sellerName || 'Tewodros Lounge'}
+                {item.sellerName || 'Campus Store'}
               </Text>
             </View>
           </View>

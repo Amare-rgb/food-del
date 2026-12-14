@@ -58,8 +58,8 @@ const SellerOrdersScreen = () => {
   const [confirmReject, setConfirmReject] = useState<Order | null>(null);
 
   const sellerOrders = useMemo(
-    () => campusOrders.filter((o) => o.sellerId === activeSeller.id),
-    [campusOrders, activeSeller.id]
+    () => (activeSeller ? campusOrders.filter((o) => o.sellerId === activeSeller.id) : []),
+    [campusOrders, activeSeller?.id]
   );
 
   const tabCounts = useMemo(() => {
@@ -229,7 +229,7 @@ const SellerOrdersScreen = () => {
         <View style={styles.headerTopRow}>
           <View>
             <Text style={styles.headerTitle}>Incoming Orders</Text>
-            <Text style={styles.headerSub}>{activeSeller.businessName}</Text>
+            <Text style={styles.headerSub}>{activeSeller?.businessName || 'Campus Store'}</Text>
           </View>
           <View style={styles.countPill}>
             <Text style={styles.countPillText}>

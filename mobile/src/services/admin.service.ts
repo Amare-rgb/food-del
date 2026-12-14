@@ -1,7 +1,7 @@
 import api from "../utils/api";
 
-export type UserRole = "customer" | "courier" | "admin";
-export type UserRoleUpper = "CUSTOMER" | "COURIER" | "ADMIN";
+export type UserRole = "customer" | "courier" | "rider" | "seller" | "admin";
+export type UserRoleUpper = "CUSTOMER" | "COURIER" | "RIDER" | "SELLER" | "ADMIN";
 
 // ✅ Matches Prisma OrderStatus enum exactly (lowercase)
 export type OrderStatus =
@@ -100,6 +100,16 @@ export const adminService = {
   // ─── Users ───
   getAllUsers: (params?: { role?: UserRole; search?: string }) =>
     api.get("/auth/users", { params }).then((r) => r.data),
+
+  createUser: (data: {
+    name: string;
+    email: string;
+    password: string;
+    phone?: string;
+    role: UserRole;
+    campus?: string;
+    staffOrStudentId?: string;
+  }) => api.post("/auth/users", data).then((r) => r.data),
 
   updateUserRole: (id: string, role: UserRole) =>
     api.put(`/auth/users/${id}/role`, { role }).then((r) => r.data),
