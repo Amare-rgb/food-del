@@ -100,13 +100,15 @@ const LoginScreen = ({ route, navigation }: any) => {
 
       Alert.alert(
         isAdmin
-          ? 'Welcome Admin 👑'
+          ? 'Admin dashboard moved'
           : isSeller
           ? 'Welcome Seller 🏪'
           : isCourier
           ? 'Welcome Rider 🛵'
           : 'Welcome 👋',
-        `Signed in as ${loggedInUser.name}\nRole: ${role || 'customer'}`
+        isAdmin
+          ? 'Admin features are now available in the standalone web dashboard.'
+          : `Signed in as ${loggedInUser.name}\nRole: ${role || 'customer'}`
       );
       // ✅ No manual navigation — AppNavigator re-renders on `user` change
     } catch (err: any) {

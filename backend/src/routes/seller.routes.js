@@ -14,5 +14,6 @@ router.patch("/me", authenticate, requireRole("seller"), sellerController.update
 router.get("/all", authenticate, requireRole("admin"), sellerController.listAllSellers);
 router.post("/", authenticate, requireRole("admin"), sellerController.createSeller);
 router.patch("/:id", authenticate, requireRole("admin"), sellerController.updateSellerByAdmin);
+router.delete("/:id", authenticate, requireRole("admin"), sellerController.deleteSellerByAdmin);
 
 module.exports = router;

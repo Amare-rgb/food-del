@@ -9,7 +9,6 @@ import React, {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../utils/api';
 import { authService } from '../services/auth.service';
-import { adminService } from '../services/admin.service';
 import { sellerService } from '../services/seller.service';
 import {
   orderService,
@@ -21,7 +20,6 @@ import type {
   Role as AppRole,
   SellerProfile,
   UoGCampus,
-  User as CampusUser,
 } from '../types/types';
 
 export type Role = AppRole;
@@ -81,7 +79,6 @@ interface AppContextType {
   catalogLoading: boolean;
   cartTotal: number;
   cartCount: number;
-  isAdmin: boolean;
   isCustomerView: boolean;
   setIsCustomerView: (value: boolean) => void;
   campus: UoGCampus | string;
@@ -133,28 +130,8 @@ interface AppContextType {
   products: Product[];
   campusOrders: CampusOrder[];
   activeSeller: SellerProfile | null;
-  riders: CampusUser[];
-  createSellerByAdmin: (data: {
-    ownerName: string;
-    email: string;
-    password: string;
-    businessName: string;
-    category: string;
-    campus: UoGCampus | string;
-    landmark?: string;
-    operatingHours?: string;
-    phone: string;
-    payoutPhone?: string;
-    description?: string;
-    imageUrl?: string;
-    deliveryTime?: string;
-    deliveryFee?: number;
-    subscriptionDays?: number;
-    isApproved?: boolean;
-  }) => Promise<SellerProfile>;
   updateSellerProfile: (sellerId: string, patch: Partial<SellerProfile>) => Promise<void>;
   toggleSellerOpen: (sellerId: string, nextOpen?: boolean) => Promise<void>;
-  approveSeller: (sellerId: string, subscriptionDays?: number) => Promise<void>;
   renewSellerSubscription: (
     sellerId: string,
     days?: number,
@@ -166,14 +143,6 @@ interface AppContextType {
   toggleProductStock: (productId: string) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   updateCampusOrderStatus: (orderId: string, status: CampusOrder['status']) => Promise<void>;
-  registerRider: (data: {
-    name: string;
-    email: string;
-    phone: string;
-    staffOrStudentId: string;
-    campus: UoGCampus | string;
-    password: string;
-  }) => Promise<CampusUser>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -213,41 +182,18 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [sellers, setSellers] = useState<SellerProfile[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [campusOrders, setCampusOrders] = useState<CampusOrder[]>([]);
-  const [riders, setRiders] = useState<CampusUser[]>([]);
 
   const loadRoleData = useCallback(async (targetUser: User | null) => {
     if (!targetUser) {
       setOrders([]);
       setCampusOrders([]);
-      setRiders([]);
       return;
     }
 
     const role = (targetUser.role || '').toLowerCase();
 
     try {
-      if (role === 'admin') {
-        const [allSellersRes, usersRes, allOrdersRes] = await Promise.all([
-          sellerService.listAll(),
-          adminService.getAllUsers({ role: 'rider' }),
-          orderService.listAll(),
-        ]);
-        if (Array.isArray(allSellersRes?.data)) {
-          setSellers(allSellersRes.data);
-        }
-        if (Array.isArray(usersRes?.data)) {
-          setRiders(
-            usersRes.data.map((u: any) => ({
-              ...u,
-              role: String(u.role || 'rider').toUpperCase() as AppRole,
-            }))
-          );
-        }
-        if (Array.isArray(allOrdersRes?.data)) {
-          setCampusOrders(allOrdersRes.data);
-          setOrders(allOrdersRes.data);
-        }
-      } else if (role === 'seller') {
+      if (role === 'seller') {
         const [mySellerRes, sellerOrdersRes] = await Promise.all([
           sellerService.getMe().catch(() => null),
           orderService.getSellerOrders().catch(() => ({ data: [] })),
@@ -492,7 +438,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setFavorites([]);
     setOrders([]);
     setCampusOrders([]);
-    setRiders([]);
     await AsyncStorage.multiRemove(['token', 'user', 'cart', 'favorites']);
     await refreshCatalog();
   };
@@ -559,30 +504,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     user?.sellerProfile ||
     null;
 
-  const createSellerByAdmin = async (data: {
-    ownerName: string;
-    email: string;
-    password: string;
-    businessName: string;
-    category: string;
-    campus: UoGCampus | string;
-    landmark?: string;
-    operatingHours?: string;
-    phone: string;
-    payoutPhone?: string;
-    description?: string;
-    imageUrl?: string;
-    deliveryTime?: string;
-    deliveryFee?: number;
-    subscriptionDays?: number;
-    isApproved?: boolean;
-  }): Promise<SellerProfile> => {
-    const res = await sellerService.createByAdmin(data);
-    const created = res.data;
-    setSellers((prev) => [created, ...prev]);
-    return created;
-  };
-
   const mergeSellerState = (updated: SellerProfile) => {
     setSellers((prev) => {
       const exists = prev.some((s) => s.id === updated.id);
@@ -599,10 +520,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     sellerId: string,
     patch: Partial<SellerProfile>
   ) => {
-    const res =
-      (user?.role || '').toLowerCase() === 'admin'
-        ? await sellerService.updateByAdmin(sellerId, patch)
-        : await sellerService.updateMe(patch);
+    const res = await sellerService.updateMe(patch);
     if (res?.data) mergeSellerState(res.data);
   };
 
@@ -613,29 +531,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     });
   };
 
-  const approveSeller = async (sellerId: string, subscriptionDays = 30) => {
-    const res = await sellerService.updateByAdmin(sellerId, {
-      isApproved: true,
-      extendDays: subscriptionDays,
-    });
-    if (res?.data) mergeSellerState(res.data);
-  };
-
   const renewSellerSubscription = async (
     sellerId: string,
     days = 30,
     plan?: 'Monthly' | 'Quarterly'
   ) => {
-    const res =
-      (user?.role || '').toLowerCase() === 'admin'
-        ? await sellerService.updateByAdmin(sellerId, {
-            extendDays: days,
-            subscriptionPlan: plan,
-          })
-        : await sellerService.updateMe({
-            renewDays: days,
-            subscriptionPlan: plan,
-          });
+    const res = await sellerService.updateMe({
+      renewDays: days,
+      subscriptionPlan: plan,
+    });
     if (res?.data) mergeSellerState(res.data);
   };
 
@@ -703,35 +607,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  const registerRider = async (data: {
-    name: string;
-    email: string;
-    phone: string;
-    staffOrStudentId: string;
-    campus: UoGCampus | string;
-    password: string;
-  }): Promise<CampusUser> => {
-    const res = await adminService.createUser({
-      name: data.name.trim(),
-      email: data.email.trim().toLowerCase(),
-      password: data.password,
-      phone: data.phone.trim(),
-      role: 'rider',
-      campus: String(data.campus),
-      staffOrStudentId: data.staffOrStudentId.trim(),
-    });
-    const created: CampusUser = {
-      ...res.data,
-      role: String(res.data.role || 'rider').toUpperCase() as AppRole,
-    };
-    setRiders((prev) => [created, ...prev]);
-    return created;
-  };
-
   const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
-  const isAdmin = (user?.role || '').toLowerCase() === 'admin';
-
   return (
     <AppContext.Provider
       value={{
@@ -744,7 +621,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         cartCount,
         loading,
         catalogLoading,
-        isAdmin,
         isCustomerView,
         setIsCustomerView,
         campus,
@@ -768,17 +644,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         products,
         campusOrders,
         activeSeller,
-        riders,
-        createSellerByAdmin,
         updateSellerProfile,
         toggleSellerOpen,
-        approveSeller,
         renewSellerSubscription,
         upsertProduct,
         toggleProductStock,
         deleteProduct,
         updateCampusOrderStatus,
-        registerRider,
       }}
     >
       {children}

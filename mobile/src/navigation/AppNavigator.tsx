@@ -29,7 +29,6 @@ import ProfileScreen from '../screens/ProfileScreen';
 import EditProfileScreen from '../screens/EditProfileScreen';
 
 // ─── Role Navigators ───
-import AdminDrawerNavigator from './AdminDrawerNavigator';
 import SellerTabNavigator from './SellerTabNavigator';
 import RiderTabNavigator from './RiderTabNavigator';
 
@@ -54,7 +53,6 @@ export type RootStackParamList = CustomerSubStackParamList & {
   Login:
     | { prefillEmail?: string; notice?: string; registeredSeller?: boolean }
     | undefined;
-  AdminDrawer: undefined;
   SellerTabs: undefined;
   RiderTabs: undefined;
   CourierDrawer: undefined;
@@ -151,9 +149,7 @@ const AppNavigator: React.FC = () => {
 
   return (
     <NavigationContainer>
-      {role === 'ADMIN' ? (
-        <AdminDrawerNavigator />
-      ) : role === 'SELLER' && !isCustomerView ? (
+      {role === 'SELLER' && !isCustomerView ? (
         <SellerTabNavigator />
       ) : role === 'RIDER' || role === 'COURIER' ? (
         <RiderTabNavigator />

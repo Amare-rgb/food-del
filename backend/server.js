@@ -4,6 +4,7 @@ const express = require("express");
 const http = require("http");
 const cors = require("cors");
 const { Server } = require("socket.io");
+const jwt = require("jsonwebtoken");
 
 const { prisma } = require("./src/lib/prisma");
 const { sendPush } = require("./src/utils/notifications");
@@ -220,6 +221,27 @@ async function start() {
 
   app.set("io", io);
 
+  const adminIo = io.of("/admin");
+  adminIo.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== "string" || !token) {
+      return next(new Error("Unauthorized"));
+    }
+
+    try {
+      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      if (payload.role !== "admin") {
+        return next(new Error("Forbidden"));
+      }
+      next();
+    } catch {
+      next(new Error("Unauthorized"));
+    }
+  });
+  adminIo.on("connection", (socket) => {
+    console.log("🔔 Admin notification socket connected:", socket.id);
+  });
+
   io.on("connection", (socket) => {
     console.log("🔌 Socket connected:", socket.id);
 
@@ -386,6 +408,16 @@ async function start() {
           data: { status },
         });
 
+        adminIo.emit("admin:notification", {
+          id: `order_status_changed:${order.id}:${status}`,
+          type: "order_status_changed",
+          orderId: order.id,
+          status,
+          title: "Order status updated",
+          message: `Order #${order.id.slice(-8).toUpperCase()} is now ${status.replaceAll("_", " ")}.`,
+          createdAt: new Date().toISOString(),
+        });
+
         io.to(`order_${order_id}`).emit("order_status_changed", {
           order_id,
           status,
@@ -417,6 +449,17 @@ async function start() {
   });
 
   // ─── Listen first, so Fly health checks pass immediately ───
+  server.on("error", (error) => {
+    if (error.code === "EADDRINUSE") {
+      console.error(
+        `❌ Port ${PORT} is already in use. Stop the other backend process before starting another instance.`
+      );
+    } else {
+      console.error("❌ HTTP server failed to start:", error);
+    }
+    process.exit(1);
+  });
+
   server.listen(PORT, HOST, () => {
     console.log("");
     console.log("═══════════════════════════════════════════");

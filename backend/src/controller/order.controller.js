@@ -36,6 +36,14 @@ const VALID_STATUSES = [
   "pending", "approved", "rejected", "preparing", "ready_for_pickup", "picked_up", "on_the_way", "delivered", "cancelled",
 ];
 
+function notifyAdmins(req, notification) {
+  req.app.get("io")?.of("/admin").emit("admin:notification", {
+    id: `${notification.type}:${notification.orderId}:${notification.status}`,
+    ...notification,
+    createdAt: new Date().toISOString(),
+  });
+}
+
 // ═══════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════
@@ -183,6 +191,14 @@ exports.create = async (req, res) => {
         notes: notes ?? null,
       },
       include: { courier: true, customer: true, seller: true },
+    });
+
+    notifyAdmins(req, {
+      type: "order_created",
+      orderId: order.id,
+      status: order.status,
+      title: "New order received",
+      message: `${order.customer?.name || "A customer"} placed an order${order.sellerName ? ` for ${order.sellerName}` : ""}.`,
     });
 
     const enrichedItems = await enrichItems(order.items);
@@ -492,6 +508,14 @@ exports.updateStatus = async (req, res) => {
         ...(newStatus === "delivered" && { paymentStatus: "paid", paidAt: existing.paidAt || new Date() }),
       },
       include: { courier: true, customer: true, seller: true },
+    });
+
+    notifyAdmins(req, {
+      type: "order_status_changed",
+      orderId: order.id,
+      status: order.status,
+      title: "Order status updated",
+      message: `Order #${order.id.slice(-8).toUpperCase()} is now ${newStatus.replaceAll("_", " ")}.`,
     });
 
     const enrichedItems = await enrichItems(order.items);

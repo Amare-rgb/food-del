@@ -15,6 +15,7 @@ const createSellerSchema = z.object({
   payoutPhone: z.string().optional(),
   description: z.string().optional(),
   imageUrl: z.string().optional(),
+  bannerUrl: z.string().optional(),
   deliveryTime: z.string().optional(),
   deliveryFee: z.number().nonnegative().optional(),
   subscriptionDays: z.number().int().positive().optional(),
@@ -157,7 +158,7 @@ exports.createSeller = async (req, res) => {
           payoutPhone: d.payoutPhone?.trim() || d.phone.trim(),
           description: d.description?.trim() || null,
           imageUrl: d.imageUrl?.trim() || null,
-          bannerUrl: d.imageUrl?.trim() || null,
+          bannerUrl: d.bannerUrl?.trim() || d.imageUrl?.trim() || null,
           deliveryTime: d.deliveryTime || "15-20 mins",
           deliveryFee: d.deliveryFee ?? 15,
           isOpen: true,
@@ -277,5 +278,40 @@ exports.updateSellerByAdmin = async (req, res) => {
   } catch (e) {
     console.error("updateSellerByAdmin error:", e);
     res.status(500).json({ success: false, message: "Failed to update seller" });
+  }
+};
+
+// Admin: remove a seller profile while preserving the owner's account and order history.
+exports.deleteSellerByAdmin = async (req, res) => {
+  try {
+    const existing = await prisma.sellerProfile.findUnique({
+      where: { id: req.params.id },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: "Seller not found" });
+    }
+
+    await prisma.$transaction([
+      prisma.menuItem.updateMany({
+        where: { sellerId: existing.id },
+        data: { sellerId: null, isAvailable: false },
+      }),
+      prisma.sellerProfile.delete({
+        where: { id: existing.id },
+      }),
+      prisma.user.update({
+        where: { id: existing.userId },
+        data: { role: "customer" },
+      }),
+    ]);
+
+    return res.json({
+      success: true,
+      message: "Seller removed; menu items were unpublished and the owner account was changed to customer.",
+      id: existing.id,
+    });
+  } catch (error) {
+    console.error("deleteSellerByAdmin error:", error);
+    return res.status(500).json({ success: false, message: "Failed to remove seller" });
   }
 };

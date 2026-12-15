@@ -38,6 +38,11 @@ enum OrderStatus {
   cancelled
 }
 
+enum SubscriptionPlan {
+  Monthly
+  Quarterly
+}
+
 // ─────────────────────────────────────────────────────────────
 // Category
 // ─────────────────────────────────────────────────────────────
@@ -110,7 +115,7 @@ model SellerProfile {
   deliveryFee        Float    @default(15)
   isOpen             Boolean  @default(true)
   isApproved         Boolean  @default(true)
-  subscriptionPlan   String   @default("Monthly")
+  subscriptionPlan   SubscriptionPlan @default(Monthly)
   subscriptionExpiry DateTime
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt

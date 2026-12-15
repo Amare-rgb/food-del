@@ -93,17 +93,6 @@ export const orderService = {
   markDelivered: (id: string) =>
     orderService.updateStatus(id, "delivered"),
 
-  // ═══════════════════════════════════════
-  // Admin methods (some overlap with adminService)
-  // ═══════════════════════════════════════
-  listAll: (params?: { status?: OrderStatus; page?: number; limit?: number }) =>
-    api.get("/orders/all", { params }).then((r) => r.data),
-
-  getStats: () =>
-    api.get("/orders/stats").then((r) => r.data.data),
-
-  deleteOrder: (id: string) =>
-    api.delete(`/orders/${id}`).then((r) => r.data),
 };
 
 export default orderService;
