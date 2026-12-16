@@ -239,3 +239,51 @@ export interface Order {
   updatedAt?: string;
   date?: string;
 }
+
+// ─── Seller Analytics (PostgreSQL-backed Overview Graphs) ───
+export interface SellerAnalytics {
+  summary: {
+    totalOrders: number;
+    validOrders: number;
+    pendingOrders: number;
+    preparingOrders: number;
+    readyOrders: number;
+    deliveredOrders: number;
+    rejectedOrders: number;
+    totalRevenue: number;
+    todayRevenue: number;
+    todayOrders: number;
+    uniqueCustomers: number;
+    totalProducts: number;
+    inStockProducts: number;
+    outOfStockProducts: number;
+  };
+  dailyTrend: {
+    dateKey: string;
+    label: string;
+    revenue: number;
+    orders: number;
+  }[];
+  statusBreakdown: {
+    key: string;
+    label: string;
+    count: number;
+    color: string;
+  }[];
+  topProducts: {
+    name: string;
+    quantity: number;
+    revenue: number;
+  }[];
+  categoryStock: {
+    category: string;
+    inStock: number;
+    outOfStock: number;
+    total: number;
+  }[];
+  paymentBreakdown: {
+    method: string;
+    count: number;
+    amount: number;
+  }[];
+}

@@ -1,102 +1,91 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  ScrollView,
   TextInput,
-  Modal,
   Linking,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 
 import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
+import SellerOrderStatusModal, {
+  SELLER_STATUS_META,
+} from '../../components/SellerOrderStatusModal';
 import { UOG_THEME } from '../../data/campusData';
-import type { Order } from '../../types/types';
-
-type FilterTab = 'All' | 'Pending' | 'Preparing' | 'Ready' | 'History';
-
-const FILTER_TABS: FilterTab[] = ['All', 'Pending', 'Preparing', 'Ready', 'History'];
-
-const STATUS_BADGES: Record<string, { label: string; bg: string; fg: string; stripe: string }> = {
-  pending: { label: 'Pending', bg: '#FEF3C7', fg: '#B45309', stripe: '#F59E0B' },
-  approved: { label: 'Approved', bg: '#DCFCE7', fg: '#15803D', stripe: '#16A34A' },
-  preparing: { label: 'Preparing', bg: '#DBEAFE', fg: '#1D4ED8', stripe: '#2563EB' },
-  ready_for_pickup: { label: 'Ready for Pickup', bg: '#E0E7FF', fg: '#4338CA', stripe: '#4F46E5' },
-  picked_up: { label: 'Picked Up', bg: '#F3E8FF', fg: '#7E22CE', stripe: '#9333EA' },
-  on_the_way: { label: 'On the Way', bg: '#FFEDD5', fg: '#C2410C', stripe: '#EA580C' },
-  delivered: { label: 'Delivered', bg: '#DCFCE7', fg: '#15803D', stripe: '#1B5E20' },
-  rejected: { label: 'Rejected', bg: '#FEE2E2', fg: '#B91C1C', stripe: '#DC2626' },
-  cancelled: { label: 'Cancelled', bg: '#F3F4F6', fg: '#4B5563', stripe: '#6B7280' },
-};
-
-const matchesTab = (status: string, tab: FilterTab): boolean => {
-  const s = status.toLowerCase();
-  if (tab === 'Pending') return s === 'pending';
-  if (tab === 'Preparing') return s === 'preparing' || s === 'approved';
-  if (tab === 'Ready') return s === 'ready_for_pickup';
-  if (tab === 'History') {
-    return (
-      s === 'delivered' ||
-      s === 'picked_up' ||
-      s === 'on_the_way' ||
-      s === 'rejected' ||
-      s === 'cancelled'
-    );
-  }
-  return true;
-};
+import type { Order, OrderStatus } from '../../types/types';
 
 const SellerOrdersScreen = () => {
-  const { activeSeller, campusOrders, updateCampusOrderStatus } = useApp();
-  const [filter, setFilter] = useState<FilterTab>('All');
+  const { activeSeller, campusOrders, updateCampusOrderStatus, refreshOrders } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
-  const [confirmReject, setConfirmReject] = useState<Order | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshOrders();
+    }, [refreshOrders])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refreshOrders();
+    setRefreshing(false);
+  };
 
   const sellerOrders = useMemo(
     () => (activeSeller ? campusOrders.filter((o) => o.sellerId === activeSeller.id) : []),
     [campusOrders, activeSeller?.id]
   );
 
-  const tabCounts = useMemo(() => {
-    const counts: Record<FilterTab, number> = {
-      All: sellerOrders.length,
-      Pending: 0,
-      Preparing: 0,
-      Ready: 0,
-      History: 0,
-    };
-    sellerOrders.forEach((o) => {
-      const s = String(o.status).toLowerCase();
-      if (s === 'pending') counts.Pending += 1;
-      else if (s === 'preparing' || s === 'approved') counts.Preparing += 1;
-      else if (s === 'ready_for_pickup') counts.Ready += 1;
-      else counts.History += 1;
-    });
-    return counts;
-  }, [sellerOrders]);
+  const activeCount = useMemo(
+    () =>
+      sellerOrders.filter((o) => {
+        const s = String(o.status).toLowerCase();
+        return s === 'pending' || s === 'approved' || s === 'preparing';
+      }).length,
+    [sellerOrders]
+  );
 
-  const filteredOrders = useMemo(() => {
+  const visibleOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sellerOrders.filter((o) => {
-      if (!matchesTab(String(o.status), filter)) return false;
-      if (!q) return true;
-      return (
+    if (!q) return sellerOrders;
+    return sellerOrders.filter(
+      (o) =>
         o.id.toLowerCase().includes(q) ||
         (o.user?.name || '').toLowerCase().includes(q) ||
         (o.dormBlock || '').toLowerCase().includes(q) ||
-        (o.user?.phone || '').toLowerCase().includes(q)
-      );
-    });
-  }, [sellerOrders, filter, searchQuery]);
+        (o.user?.phone || '').toLowerCase().includes(q) ||
+        String(o.status).toLowerCase().includes(q)
+    );
+  }, [sellerOrders, searchQuery]);
+
+  const handleStatusChange = async (
+    order: Order,
+    nextStatus: OrderStatus,
+    label: string
+  ) => {
+    try {
+      await updateCampusOrderStatus(order.id, nextStatus);
+      const msg = `Order #${order.id.slice(-6).toUpperCase()} updated to ${label}`;
+      setStatusNotice(msg);
+      setTimeout(() => {
+        setStatusNotice((curr) => (curr === msg ? null : curr));
+      }, 2800);
+    } catch (e: any) {
+      setStatusNotice(e?.message || 'Could not update order status.');
+    }
+  };
 
   const renderOrder = ({ item }: { item: Order }) => {
     const statusKey = String(item.status).toLowerCase();
-    const badge = STATUS_BADGES[statusKey] || {
+    const badge = SELLER_STATUS_META[statusKey] || {
       label: item.status,
       bg: '#F3F4F6',
       fg: '#374151',
@@ -112,11 +101,15 @@ const SellerOrdersScreen = () => {
       : '';
 
     return (
-      <View style={[styles.card, { borderLeftColor: badge.stripe }]}>
+      <TouchableOpacity
+        style={[styles.card, { borderLeftColor: badge.stripe }]}
+        onPress={() => setSelectedOrder(item)}
+        activeOpacity={0.86}
+      >
         <View style={styles.cardHeader}>
           <View style={{ flex: 1 }}>
             <View style={styles.orderIdRow}>
-              <Text style={styles.orderId}>#{item.id.toUpperCase()}</Text>
+              <Text style={styles.orderId}>#{item.id.slice(-6).toUpperCase()}</Text>
               {timeStr ? <Text style={styles.timeText}>• {timeStr}</Text> : null}
             </View>
             <Text style={styles.customerName}>
@@ -130,7 +123,6 @@ const SellerOrdersScreen = () => {
 
         <View style={styles.locationRow}>
           <View style={styles.locationChip}>
-            <Ionicons name="location" size={14} color={UOG_THEME.green} />
             <Text style={styles.locationText} numberOfLines={1}>
               {item.deliveryAddr ||
                 `${item.campus || 'UoG'} Campus • ${item.dormBlock || ''} ${item.dormRoom || ''}`}
@@ -139,10 +131,13 @@ const SellerOrdersScreen = () => {
           {item.user?.phone ? (
             <TouchableOpacity
               style={styles.callBtn}
-              onPress={() => Linking.openURL(`tel:${item.user?.phone}`)}
+              onPress={(e: any) => {
+                e?.stopPropagation?.();
+                Linking.openURL(`tel:${item.user?.phone}`);
+              }}
               accessibilityLabel={`Call ${item.user?.name || 'customer'}`}
             >
-              <Ionicons name="call-outline" size={16} color={UOG_THEME.green} />
+              <Text style={styles.callBtnText}>Call</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -163,8 +158,7 @@ const SellerOrdersScreen = () => {
 
         {item.notes ? (
           <View style={styles.notesBox}>
-            <Ionicons name="chatbubble-ellipses-outline" size={13} color="#B45309" />
-            <Text style={styles.notesText}>{item.notes}</Text>
+            <Text style={styles.notesText}>Note: {item.notes}</Text>
           </View>
         ) : null}
 
@@ -189,37 +183,11 @@ const SellerOrdersScreen = () => {
             />
           </View>
 
-          <View style={styles.actionsRow}>
-            {statusKey === 'pending' && (
-              <React.Fragment>
-                <TouchableOpacity
-                  style={styles.rejectBtn}
-                  onPress={() => setConfirmReject(item)}
-                >
-                  <Text style={styles.rejectText}>Reject</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.acceptBtn}
-                  onPress={() => updateCampusOrderStatus(item.id, 'preparing')}
-                >
-                  <Text style={styles.acceptText}>Accept Order</Text>
-                </TouchableOpacity>
-              </React.Fragment>
-            )}
-            {(statusKey === 'preparing' || statusKey === 'approved') && (
-              <TouchableOpacity
-                style={styles.readyBtn}
-                onPress={() =>
-                  updateCampusOrderStatus(item.id, 'ready_for_pickup')
-                }
-              >
-                <Ionicons name="checkmark-circle" size={16} color="#1F2937" />
-                <Text style={styles.readyText}>Ready for Pickup</Text>
-              </TouchableOpacity>
-            )}
+          <View style={styles.statusTapHint}>
+            <Text style={styles.statusTapHintText}>Tap to change status</Text>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -229,102 +197,65 @@ const SellerOrdersScreen = () => {
         <View style={styles.headerTopRow}>
           <View>
             <Text style={styles.headerTitle}>Incoming Orders</Text>
-            <Text style={styles.headerSub}>{activeSeller?.businessName || 'Campus Store'}</Text>
+            <Text style={styles.headerSub}>
+              {activeSeller?.businessName || 'Campus Store'} • Tap any order to update status
+            </Text>
           </View>
           <View style={styles.countPill}>
-            <Text style={styles.countPillText}>
-              {tabCounts.Pending + tabCounts.Preparing} active
-            </Text>
+            <Text style={styles.countPillText}>{activeCount} active</Text>
           </View>
         </View>
 
         <View style={styles.searchWrap}>
-          <Ionicons name="search" size={18} color={UOG_THEME.textMuted} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search order #ID, student, dorm..."
+            placeholder="Search order #ID, student, dorm, status..."
             placeholderTextColor={UOG_THEME.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
-          {searchQuery.length > 0 && (
+          {searchQuery.length > 0 ? (
             <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <Ionicons name="close-circle" size={18} color={UOG_THEME.textMuted} />
+              <Text style={styles.clearText}>Clear</Text>
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabsScroll}
-        contentContainerStyle={styles.tabsRow}
-      >
-        {FILTER_TABS.map((tab) => {
-          const active = filter === tab;
-          return (
-            <TouchableOpacity
-              key={tab}
-              style={[styles.tabChip, active && styles.tabChipActive]}
-              onPress={() => setFilter(tab)}
-            >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                {tab} ({tabCounts[tab]})
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+      {statusNotice ? (
+        <View style={styles.noticeBanner}>
+          <Text style={styles.noticeText}>{statusNotice}</Text>
+        </View>
+      ) : null}
 
       <FlatList
-        data={filteredOrders}
+        data={visibleOrders}
         keyExtractor={(item) => item.id}
         renderItem={renderOrder}
         contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[UOG_THEME.green]}
+            tintColor={UOG_THEME.green}
+          />
+        }
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="bag-handle-outline" size={40} color={UOG_THEME.textMuted} />
-            <Text style={styles.emptyText}>No orders in "{filter}"</Text>
+            <Text style={styles.emptyTitle}>No Incoming Orders</Text>
+            <Text style={styles.emptyText}>
+              New customer orders for {activeSeller?.businessName || 'your store'} will appear here.
+            </Text>
           </View>
         }
       />
 
-      <Modal
-        visible={Boolean(confirmReject)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmReject(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Reject Order?</Text>
-            <Text style={styles.modalBody}>
-              Decline order #{confirmReject?.id.toUpperCase()} for{' '}
-              {confirmReject?.user?.name || 'Student'}?
-            </Text>
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.modalCancel}
-                onPress={() => setConfirmReject(null)}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.modalDelete}
-                onPress={() => {
-                  if (confirmReject) {
-                    updateCampusOrderStatus(confirmReject.id, 'rejected');
-                  }
-                  setConfirmReject(null);
-                }}
-              >
-                <Text style={styles.modalDeleteText}>Reject Order</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <SellerOrderStatusModal
+        order={selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        onSelectStatus={handleStatusChange}
+      />
     </SafeAreaView>
   );
 };
@@ -366,26 +297,19 @@ const styles = StyleSheet.create({
     borderColor: UOG_THEME.border,
   },
   searchInput: { flex: 1, fontSize: 14, color: UOG_THEME.textDark },
+  clearText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.green },
 
-  tabsScroll: { flexGrow: 0 },
-  tabsRow: {
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+  noticeBanner: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    backgroundColor: UOG_THEME.green,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
   },
-  tabChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: UOG_THEME.border,
-  },
-  tabChipActive: { backgroundColor: UOG_THEME.green, borderColor: UOG_THEME.green },
-  tabText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.textDark },
-  tabTextActive: { color: '#FFFFFF' },
+  noticeText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
 
-  listContent: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
+  listContent: { padding: 16, paddingBottom: 24, gap: 12 },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
@@ -408,23 +332,21 @@ const styles = StyleSheet.create({
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   locationChip: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     backgroundColor: UOG_THEME.background,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 10,
   },
-  locationText: { flex: 1, fontSize: 12, fontWeight: '600', color: UOG_THEME.textDark },
+  locationText: { fontSize: 12, fontWeight: '600', color: UOG_THEME.textDark },
   callBtn: {
-    width: 34,
-    height: 34,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     borderRadius: 10,
     backgroundColor: UOG_THEME.greenLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  callBtnText: { fontSize: 12, fontWeight: '800', color: UOG_THEME.green },
 
   itemsBox: {
     backgroundColor: UOG_THEME.background,
@@ -436,15 +358,12 @@ const styles = StyleSheet.create({
   itemName: { fontSize: 13, fontWeight: '600', color: UOG_THEME.textDark },
   itemPrice: { fontSize: 13, fontWeight: '700', color: UOG_THEME.textDark },
   notesBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     backgroundColor: UOG_THEME.goldLight,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
   },
-  notesText: { flex: 1, fontSize: 12, color: '#92400E', fontWeight: '600' },
+  notesText: { fontSize: 12, color: '#92400E', fontWeight: '600' },
 
   footerRow: {
     flexDirection: 'row',
@@ -459,67 +378,17 @@ const styles = StyleSheet.create({
   totalLabel: { fontSize: 11, color: UOG_THEME.textMuted, fontWeight: '700' },
   totalValue: { fontSize: 17, fontWeight: '800', color: UOG_THEME.green, marginTop: 2 },
   totalCurrency: { fontSize: 10, fontWeight: '700', color: UOG_THEME.textMuted },
-  actionsRow: { flexDirection: 'row', gap: 8 },
-  rejectBtn: {
+  statusTapHint: {
+    backgroundColor: UOG_THEME.greenLight,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: '#FEE2E2',
   },
-  rejectText: { fontSize: 13, fontWeight: '700', color: '#B91C1C' },
-  acceptBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: UOG_THEME.green,
-  },
-  acceptText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
-  readyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: UOG_THEME.gold,
-  },
-  readyText: { fontSize: 13, fontWeight: '800', color: '#1F2937' },
-  emptyBox: { paddingVertical: 48, alignItems: 'center', gap: 8 },
-  emptyText: { fontSize: 14, color: UOG_THEME.textMuted },
+  statusTapHintText: { fontSize: 12, fontWeight: '800', color: UOG_THEME.green },
 
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 20,
-  },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark },
-  modalBody: { fontSize: 14, color: UOG_THEME.textMuted, marginTop: 8 },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  modalCancel: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: UOG_THEME.background,
-    alignItems: 'center',
-  },
-  modalCancelText: { fontSize: 14, fontWeight: '600', color: UOG_THEME.textMuted },
-  modalDelete: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: '#DC2626',
-    alignItems: 'center',
-  },
-  modalDeleteText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  emptyBox: { paddingVertical: 48, alignItems: 'center', gap: 6 },
+  emptyTitle: { fontSize: 15, fontWeight: '800', color: UOG_THEME.textDark },
+  emptyText: { fontSize: 13, color: UOG_THEME.textMuted, textAlign: 'center' },
 });
 
 export default SellerOrdersScreen;

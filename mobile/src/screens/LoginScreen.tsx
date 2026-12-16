@@ -233,6 +233,9 @@ const LoginScreen = ({ route, navigation }: any) => {
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
+              spellCheck={false}
+              autoComplete="email"
+              textContentType="emailAddress"
               placeholderTextColor={COLORS.gray}
               editable={!loading}
             />
@@ -247,6 +250,11 @@ const LoginScreen = ({ route, navigation }: any) => {
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              autoComplete="password"
+              textContentType="password"
               placeholderTextColor={COLORS.gray}
               editable={!loading}
             />
@@ -260,6 +268,18 @@ const LoginScreen = ({ route, navigation }: any) => {
           </View>
 
           {/* Submit */}
+          {password !== password.trim() ? (
+            <TouchableOpacity
+              onPress={() => setPassword(password.trim())}
+              style={styles.spaceHintRow}
+            >
+              <Ionicons name="warning-outline" size={16} color="#B45309" />
+              <Text style={styles.spaceHintText}>
+                Password has leading/trailing spaces — tap here to remove them
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
           <TouchableOpacity
             style={[styles.button, loading && { opacity: 0.6 }]}
             onPress={handleSubmit}
@@ -383,6 +403,22 @@ const styles = StyleSheet.create({
     marginBottom: SIZES.md,
   },
   errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#B91C1C' },
+  spaceHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginBottom: SIZES.sm,
+  },
+  spaceHintText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B45309',
+  },
 });
 
 export default LoginScreen;

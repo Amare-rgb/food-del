@@ -9,23 +9,17 @@ import {
   Switch,
   TextInput,
   Modal,
-  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
-import { PRODUCT_CATEGORIES, UOG_THEME } from '../../data/campusData';
+import { UOG_THEME } from '../../data/campusData';
 import type { Product } from '../../types/types';
-
-type StockFilter = 'All' | 'InStock' | 'Out';
 
 const SellerProductsScreen = ({ navigation }: any) => {
   const { activeSeller, products, toggleProductStock, deleteProduct } = useApp();
   const [search, setSearch] = useState('');
-  const [selectedCat, setSelectedCat] = useState<string>('All');
-  const [stockFilter, setStockFilter] = useState<StockFilter>('All');
   const [confirmDelete, setConfirmDelete] = useState<Product | null>(null);
 
   const ownProducts = useMemo(
@@ -41,19 +35,14 @@ const SellerProductsScreen = ({ navigation }: any) => {
 
   const sellerProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return ownProducts.filter((p) => {
-      if (stockFilter === 'InStock' && !p.inStock) return false;
-      if (stockFilter === 'Out' && p.inStock) return false;
-      if (selectedCat !== 'All' && p.category !== selectedCat) return false;
-      if (q) {
-        return (
-          p.name.toLowerCase().includes(q) ||
-          (p.description || '').toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [ownProducts, stockFilter, selectedCat, search]);
+    if (!q) return ownProducts;
+    return ownProducts.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q)
+    );
+  }, [ownProducts, search]);
 
   const renderItem = ({ item }: { item: Product }) => (
     <View style={styles.card}>
@@ -62,7 +51,9 @@ const SellerProductsScreen = ({ navigation }: any) => {
           <Image source={{ uri: item.imageUrl }} style={styles.thumb} />
         ) : (
           <View style={[styles.thumb, styles.thumbFallback]}>
-            <Ionicons name="fast-food-outline" size={24} color={UOG_THEME.textMuted} />
+            <Text style={styles.thumbLetter}>
+              {item.name?.[0]?.toUpperCase() || 'P'}
+            </Text>
           </View>
         )}
         {!item.inStock && (
@@ -117,18 +108,18 @@ const SellerProductsScreen = ({ navigation }: any) => {
 
       <View style={styles.actions}>
         <TouchableOpacity
-          style={styles.iconBtn}
+          style={styles.actionPill}
           onPress={() => navigation.navigate('SellerAddEditProduct', { product: item })}
           accessibilityLabel={`Edit ${item.name}`}
         >
-          <Ionicons name="create-outline" size={19} color={UOG_THEME.green} />
+          <Text style={styles.actionEditText}>Edit</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.iconBtn, { backgroundColor: '#FEE2E2' }]}
+          style={[styles.actionPill, styles.deletePill]}
           onPress={() => setConfirmDelete(item)}
           accessibilityLabel={`Delete ${item.name}`}
         >
-          <Ionicons name="trash-outline" size={19} color="#DC2626" />
+          <Text style={styles.actionDeleteText}>Delete</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -138,22 +129,22 @@ const SellerProductsScreen = ({ navigation }: any) => {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
-          <View>
-            <Text style={styles.headerTitle}>Menu & Products</Text>
-            <Text style={styles.headerSub}>{activeSeller?.businessName || 'Campus Store'}</Text>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={styles.headerTitle}>Products</Text>
+            <Text style={styles.headerSub} numberOfLines={1}>
+              {activeSeller?.businessName || 'Campus Store'} • {stockStats.inStock} in stock • {stockStats.out} out
+            </Text>
           </View>
           <TouchableOpacity
             style={styles.addBtn}
             onPress={() => navigation.navigate('SellerAddEditProduct')}
             activeOpacity={0.85}
           >
-            <Ionicons name="add" size={18} color="#FFFFFF" />
-            <Text style={styles.addBtnText}>Add Item</Text>
+            <Text style={styles.addBtnText}>+ Add Item</Text>
           </TouchableOpacity>
         </View>
 
         <View style={styles.searchWrap}>
-          <Ionicons name="search" size={18} color={UOG_THEME.textMuted} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search your products..."
@@ -161,60 +152,13 @@ const SellerProductsScreen = ({ navigation }: any) => {
             value={search}
             onChangeText={setSearch}
           />
-          {search.length > 0 && (
+          {search.length > 0 ? (
             <TouchableOpacity onPress={() => setSearch('')}>
-              <Ionicons name="close-circle" size={18} color={UOG_THEME.textMuted} />
+              <Text style={styles.clearText}>Clear</Text>
             </TouchableOpacity>
-          )}
+          ) : null}
         </View>
       </View>
-
-      {/* ─── Stock Summary Pills ─── */}
-      <View style={styles.statsBar}>
-        {(
-          [
-            { key: 'All', label: `All (${stockStats.total})` },
-            { key: 'InStock', label: `In Stock (${stockStats.inStock})` },
-            { key: 'Out', label: `Out (${stockStats.out})` },
-          ] as { key: StockFilter; label: string }[]
-        ).map((s) => {
-          const active = stockFilter === s.key;
-          return (
-            <TouchableOpacity
-              key={s.key}
-              style={[styles.statPill, active && styles.statPillActive]}
-              onPress={() => setStockFilter(s.key)}
-            >
-              <Text style={[styles.statPillText, active && styles.statPillTextActive]}>
-                {s.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* ─── Category Filter Pills ─── */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chipsScroll}
-        contentContainerStyle={styles.chipsRow}
-      >
-        {(['All', ...PRODUCT_CATEGORIES] as string[]).map((cat) => {
-          const active = selectedCat === cat;
-          return (
-            <TouchableOpacity
-              key={cat}
-              style={[styles.chip, active && styles.chipActive]}
-              onPress={() => setSelectedCat(cat)}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {cat}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
 
       <FlatList
         data={sellerProducts}
@@ -223,9 +167,9 @@ const SellerProductsScreen = ({ navigation }: any) => {
         contentContainerStyle={styles.list}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="pricetags-outline" size={38} color={UOG_THEME.textMuted} />
+            <Text style={styles.emptyTitle}>No Products Yet</Text>
             <Text style={styles.emptyText}>
-              No matching products. Tap "Add Item" to create one.
+              Tap "+ Add Item" above to add menu items to your store.
             </Text>
           </View>
         }
@@ -286,9 +230,6 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 20, fontWeight: '800', color: UOG_THEME.textDark },
   headerSub: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2 },
   addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     backgroundColor: UOG_THEME.green,
     paddingHorizontal: 14,
     paddingVertical: 9,
@@ -307,48 +248,9 @@ const styles = StyleSheet.create({
     borderColor: UOG_THEME.border,
   },
   searchInput: { flex: 1, fontSize: 14, color: UOG_THEME.textDark },
+  clearText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.green },
 
-  statsBar: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
-  statPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: UOG_THEME.border,
-    alignItems: 'center',
-  },
-  statPillActive: {
-    backgroundColor: UOG_THEME.greenLight,
-    borderColor: UOG_THEME.green,
-  },
-  statPillText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.textMuted },
-  statPillTextActive: { color: UOG_THEME.green },
-
-  chipsScroll: { flexGrow: 0 },
-  chipsRow: {
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: UOG_THEME.border,
-  },
-  chipActive: { backgroundColor: UOG_THEME.green, borderColor: UOG_THEME.green },
-  chipText: { fontSize: 12, fontWeight: '600', color: UOG_THEME.textDark },
-  chipTextActive: { color: '#FFFFFF' },
-
-  list: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
+  list: { padding: 16, paddingBottom: 24, gap: 12 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -364,10 +266,11 @@ const styles = StyleSheet.create({
   thumbWrap: { position: 'relative' },
   thumb: { width: 72, height: 72, borderRadius: 14 },
   thumbFallback: {
-    backgroundColor: UOG_THEME.background,
+    backgroundColor: UOG_THEME.greenLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  thumbLetter: { fontSize: 22, fontWeight: '800', color: UOG_THEME.green },
   outOverlay: {
     position: 'absolute',
     top: 0,
@@ -404,16 +307,19 @@ const styles = StyleSheet.create({
   stockRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   stockLabel: { fontSize: 12, fontWeight: '700' },
   actions: { gap: 8 },
-  iconBtn: {
-    width: 34,
-    height: 34,
+  actionPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: 10,
     backgroundColor: UOG_THEME.greenLight,
-    justifyContent: 'center',
     alignItems: 'center',
   },
-  emptyBox: { paddingVertical: 48, alignItems: 'center', gap: 8 },
-  emptyText: { fontSize: 14, color: UOG_THEME.textMuted },
+  deletePill: { backgroundColor: '#FEE2E2' },
+  actionEditText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.green },
+  actionDeleteText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
+  emptyBox: { paddingVertical: 48, alignItems: 'center', gap: 6 },
+  emptyTitle: { fontSize: 15, fontWeight: '800', color: UOG_THEME.textDark },
+  emptyText: { fontSize: 13, color: UOG_THEME.textMuted, textAlign: 'center' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.45)',

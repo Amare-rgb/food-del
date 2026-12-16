@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp, CartItem } from '../context/AppContext';
+import GuestLoginModal from '../components/GuestLoginModal';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
 import { formatPrice } from '../utils/format';
 
@@ -19,7 +20,8 @@ const VAT_ENABLED = false;
 const VAT_RATE = 0.15;
 
 const CartScreen = ({ navigation }: any) => {
-  const { cart, cartTotal, updateQuantity, removeFromCart, clearCart, products, sellers } = useApp();
+  const { cart, cartTotal, updateQuantity, removeFromCart, clearCart, products, sellers, user, token } = useApp();
+  const [loginPrompt, setLoginPrompt] = useState(false);
 
   const firstProduct = cart[0] ? products.find((p) => p.id === cart[0].foodId) : undefined;
   const cartSeller = firstProduct ? sellers.find((s) => s.id === firstProduct.sellerId) : undefined;
@@ -167,19 +169,30 @@ const CartScreen = ({ navigation }: any) => {
 
         <TouchableOpacity
           style={styles.checkoutBtn}
-          onPress={() =>
+          onPress={() => {
+            if (!user || !token) {
+              setLoginPrompt(true);
+              return;
+            }
             navigation.navigate('Checkout', {
               total,
               delivery,
               vat,
               itemCount: cart.length,
-            })
-          }
+            });
+          }}
         >
           <Text style={styles.checkoutBtnText}>Proceed to Checkout</Text>
           <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
         </TouchableOpacity>
       </View>
+
+      <GuestLoginModal
+        visible={loginPrompt}
+        message="Sign in or create a customer account to complete your order and pay with Chapa or Cash."
+        onClose={() => setLoginPrompt(false)}
+        onSignIn={() => navigation.navigate('Login')}
+      />
     </SafeAreaView>
   );
 };

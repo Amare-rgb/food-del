@@ -1,77 +1,64 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  TextInput, Alert, ActivityIndicator, KeyboardAvoidingView,
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  ScrollView,
+  TextInput,
+  Alert,
+  ActivityIndicator,
+  KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useApp } from '../context/AppContext';
-import { COLORS, SIZES, FONTS } from '../utils/theme';
-import { formatPrice } from '../utils/format';
 
-// ═══════════════════════════════════════════
-// Payment methods
-// ═══════════════════════════════════════════
+import { useApp } from '../context/AppContext';
+import { authService } from '../services/auth.service';
+import { UOG_CAMPUSES, UOG_THEME } from '../data/campusData';
+import { formatPrice } from '../utils/format';
+import { COLORS, SIZES, FONTS } from '../utils/theme';
+
 type PaymentMethod = 'chapa' | 'cash';
 
 const PAYMENT_METHODS: {
   id: PaymentMethod;
   label: string;
   hint: string;
-  icon: string;
+  icon: keyof typeof Ionicons.glyphMap;
 }[] = [
   {
     id: 'chapa',
-    label: 'Pay Online',
-    hint: 'Telebirr, CBE Birr & more via Chapa',
-    icon: 'card',
+    label: 'Pay Online (Chapa)',
+    hint: 'Telebirr, CBE Birr & bank cards',
+    icon: 'card-outline',
   },
   {
     id: 'cash',
     label: 'Cash on Delivery',
-    hint: 'Pay when your order arrives',
-    icon: 'cash',
+    hint: 'Pay cash when your food arrives',
+    icon: 'cash-outline',
   },
 ];
 
-const DEFAULT_DELIVERY_FEE = 15;
-const VAT_ENABLED = false;
-const VAT_RATE = 0.15;
+const CAMPUS_OPTIONS = [
+  ...UOG_CAMPUSES.map((c) => ({ id: String(c.id), label: c.label })),
+  { id: 'GC', label: 'GC Campus' },
+];
 
-// Default Gondar (UoG) coordinates — used when no GPS is available
+const DEFAULT_DELIVERY_FEE = 15;
 const DEFAULT_LAT = 12.603;
 const DEFAULT_LNG = 37.4521;
 
-/**
- * Normalize Ethiopian phone numbers to 09xxxxxxxx / 07xxxxxxxx.
- * Handles: +251 9..., +251 7..., 251 9..., 251 7..., 9..., 7..., 09..., 07...
- * Returns null if it can't be normalized.
- */
 const normalizeEthPhone = (raw: string): string | null => {
   const digits = raw.replace(/\D/g, '');
-
-  // +2519xxxxxxxx or 2519xxxxxxxx → 09xxxxxxxx
-  if (digits.startsWith('2519') && digits.length === 12) {
-    return '0' + digits.slice(3);
-  }
-  // +2517xxxxxxxx or 2517xxxxxxxx → 07xxxxxxxx
-  if (digits.startsWith('2517') && digits.length === 12) {
-    return '0' + digits.slice(3);
-  }
-  // 9xxxxxxxx → 09xxxxxxxx
-  if (digits.length === 9 && digits.startsWith('9')) {
+  if (digits.startsWith('2519') && digits.length === 12) return '0' + digits.slice(3);
+  if (digits.startsWith('2517') && digits.length === 12) return '0' + digits.slice(3);
+  if (digits.length === 9 && (digits.startsWith('9') || digits.startsWith('7'))) {
     return '0' + digits;
   }
-  // 7xxxxxxxx → 07xxxxxxxx
-  if (digits.length === 9 && digits.startsWith('7')) {
-    return '0' + digits;
-  }
-  // Already 09xxxxxxxx / 07xxxxxxxx
-  if (
-    digits.length === 10 &&
-    (digits.startsWith('09') || digits.startsWith('07'))
-  ) {
+  if (digits.length === 10 && (digits.startsWith('09') || digits.startsWith('07'))) {
     return digits;
   }
   return null;
@@ -83,69 +70,135 @@ const CheckoutScreen = ({ route, navigation }: any) => {
     cart,
     cartTotal,
     user,
+    token,
     campus,
+    setCampus,
     dormBlock,
     dormRoom,
     products,
     sellers,
   } = useApp();
 
-  const firstProduct = cart[0] ? products.find((p) => p.id === cart[0].foodId) : undefined;
-  const cartSeller = firstProduct ? sellers.find((s) => s.id === firstProduct.sellerId) : undefined;
-  const { delivery = Number(cartSeller?.deliveryFee ?? DEFAULT_DELIVERY_FEE) } = route.params || {};
+  const firstProduct = cart[0]
+    ? products.find((p) => p.id === cart[0].foodId)
+    : undefined;
+  const cartSeller = firstProduct
+    ? sellers.find((s) => s.id === firstProduct.sellerId)
+    : undefined;
+  const { delivery = Number(cartSeller?.deliveryFee ?? DEFAULT_DELIVERY_FEE) } =
+    route.params || {};
 
-  const initialAddress = dormBlock
-    ? `${campus} Campus, ${dormBlock}${dormRoom ? `, Room ${dormRoom}` : ''}`
-    : `${campus} Campus`;
+  const initialBlock = [dormBlock, dormRoom ? `Room ${dormRoom}` : '']
+    .filter(Boolean)
+    .join(', ');
 
-  const [payment, setPayment] = useState<PaymentMethod>('cash');
+  const [fullName, setFullName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
-  const [street, setStreet] = useState(initialAddress);
-  const [city, setCity] = useState('Gondar');
+  const [telegram, setTelegram] = useState('');
+  const [selectedCampus, setSelectedCampus] = useState<string>(
+    String(campus || user?.campus || 'Tewodros')
+  );
+  const [campusDropdownOpen, setCampusDropdownOpen] = useState(false);
+  const [block, setBlock] = useState(initialBlock);
+  const [otherPlace, setOtherPlace] = useState('');
   const [notes, setNotes] = useState('');
+  const [payment, setPayment] = useState<PaymentMethod>('chapa');
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // ─── Totals ───
   const computedDelivery = cart.length > 0 ? delivery : 0;
-  const computedVat = VAT_ENABLED ? cartTotal * VAT_RATE : 0;
-  const computedTotal = cartTotal + computedDelivery + computedVat;
+  const computedTotal = cartTotal + computedDelivery;
+
+  const formattedDropoff = useMemo(
+    () =>
+      [
+        selectedCampus ? `${selectedCampus} Campus` : '',
+        block.trim(),
+        otherPlace.trim(),
+      ]
+        .filter(Boolean)
+        .join(' • '),
+    [selectedCampus, block, otherPlace]
+  );
 
   const handlePlaceOrder = async () => {
-    // ─── Validate ───
-    if (cart.length === 0) {
-      return Alert.alert('Cart Empty', 'Your cart is empty.');
-    }
-    if (!street.trim() || !city.trim()) {
-      return Alert.alert('Missing Address', 'Please enter your delivery address.');
-    }
+    setErrorMsg(null);
 
+    if (!user || !token) {
+      return Alert.alert('Sign In Needed', 'Please sign in first to send your order.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign In', onPress: () => navigation.navigate('Login') },
+      ]);
+    }
+    if (cart.length === 0) {
+      const msg = 'Your cart is empty.';
+      setErrorMsg(msg);
+      return Alert.alert('Empty Cart', msg);
+    }
+    if (fullName.trim().length < 2) {
+      const msg = 'Please write your full name.';
+      setErrorMsg(msg);
+      return Alert.alert('Name Required', msg);
+    }
     const normalizedPhone = normalizeEthPhone(phone);
     if (!normalizedPhone) {
-      return Alert.alert(
-        'Invalid Phone',
-        'Please enter a valid Ethiopian phone number (e.g. 0912 345 678 or +251 912 345 678).'
-      );
+      const msg =
+        'Please enter a valid Ethiopian phone number (e.g. 0912345678 or +251912345678).';
+      setErrorMsg(msg);
+      return Alert.alert('Phone Required', msg);
     }
+    if (!selectedCampus.trim()) {
+      const msg = 'Please select your campus.';
+      setErrorMsg(msg);
+      return Alert.alert('Campus Required', msg);
+    }
+    if (!block.trim() && !otherPlace.trim()) {
+      const msg = 'Please write your Block or delivery place.';
+      setErrorMsg(msg);
+      return Alert.alert('Location Required', msg);
+    }
+
+    const cleanTelegram = telegram.trim().replace(/^@+/, '');
+    const formattedNotes = [
+      `Student: ${fullName.trim()}`,
+      `Phone: ${normalizedPhone}`,
+      cleanTelegram ? `Telegram: @${cleanTelegram}` : '',
+      notes.trim(),
+    ]
+      .filter(Boolean)
+      .join(' | ');
 
     setLoading(true);
     try {
-      // ✅ Send both the address object AND lat/lng/addr so the courier map works
+      if (selectedCampus !== campus) {
+        setCampus(selectedCampus).catch(() => {});
+      }
+
+      authService
+        .updateProfile({
+          name: fullName.trim(),
+          phone: normalizedPhone,
+          campus: selectedCampus,
+          ...(block.trim() ? { dormBlock: block.trim() } : {}),
+        })
+        .catch(() => {});
+
       const created = await placeOrder({
         paymentMethod: payment,
         deliveryAddress: {
-          street: street.trim(),
-          city: city.trim(),
+          street: [block.trim(), otherPlace.trim()].filter(Boolean).join(' • '),
+          city: `${selectedCampus} Campus, Gondar`,
           phone: normalizedPhone,
+          address: formattedDropoff,
         },
         deliveryLat: DEFAULT_LAT,
         deliveryLng: DEFAULT_LNG,
-        deliveryAddr: `${street.trim()}, ${city.trim()}`,
-        deliveryCampus: String(campus),
+        deliveryAddr: formattedDropoff,
+        deliveryCampus: selectedCampus,
         deliveryFee: computedDelivery,
-        notes: notes.trim() || undefined,
+        notes: formattedNotes || undefined,
       });
 
-      // ✅ Robust order id extraction (handles all possible return shapes)
       const order: any = created;
       const orderId: string =
         order?.id ||
@@ -153,24 +206,21 @@ const CheckoutScreen = ({ route, navigation }: any) => {
         order?.data?.id ||
         order?.data?._id ||
         order?.order?.id ||
-        order?.order?._id ||
         '';
 
       const orderTotal: number =
         order?.totalAmount ??
         order?.total ??
         order?.data?.totalAmount ??
-        order?.data?.total ??
         computedTotal;
 
       if (!orderId) {
-        throw new Error('Order was created but no order id was returned.');
+        throw new Error('Order created, but order ID is missing.');
       }
 
       if (payment === 'chapa') {
         navigation.replace('ChapaPayment', { orderId, total: orderTotal });
       } else {
-        // ✅ FIX: Change 'PaymentSuccess' to 'OrderSuccess'
         navigation.replace('OrderSuccess', {
           orderId,
           total: orderTotal,
@@ -178,11 +228,20 @@ const CheckoutScreen = ({ route, navigation }: any) => {
         });
       }
     } catch (err: any) {
+      if (err?.response?.status === 401) {
+        Alert.alert(
+          'Session Expired',
+          'Please sign in again to complete your order.',
+          [{ text: 'Sign In', onPress: () => navigation.navigate('Login') }]
+        );
+        return;
+      }
       const message =
         err?.response?.data?.message ||
         err?.response?.data?.error ||
         err?.message ||
-        'Failed to place order. Please try again.';
+        'Could not send order. Please try again.';
+      setErrorMsg(message);
       Alert.alert('Order Failed', message);
     } finally {
       setLoading(false);
@@ -190,199 +249,304 @@ const CheckoutScreen = ({ route, navigation }: any) => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Header */}
+        {/* ─── Top Bar ─── */}
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Ionicons name="arrow-back" size={24} color={COLORS.dark} />
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => navigation.goBack()}
+            disabled={loading}
+          >
+            <Ionicons name="arrow-back" size={22} color={UOG_THEME.textDark} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Checkout</Text>
-          <View style={{ width: 24 }} />
+          <View style={{ flex: 1, marginLeft: 10 }}>
+            <Text style={styles.headerTitle}>Student Checkout</Text>
+            <Text style={styles.headerSub}>
+              Fill in your details so we find you fast on campus
+            </Text>
+          </View>
         </View>
 
         <ScrollView
-          contentContainerStyle={{ padding: SIZES.md }}
+          contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* ─── Order Summary ─── */}
-          <Text style={styles.sectionTitle}>Order Summary</Text>
-          <View style={styles.summaryCard}>
-            {cart.map((item) => (
-              <View key={item.foodId} style={styles.summaryRow}>
-                <Text style={styles.summaryQty}>{item.quantity}×</Text>
-                <Text style={styles.summaryName} numberOfLines={1}>
-                  {item.name}
-                </Text>
-                <Text style={styles.summaryPrice}>
-                  {formatPrice(item.price * item.quantity)}
-                </Text>
-              </View>
-            ))}
-            <View style={styles.divider} />
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Subtotal</Text>
-              <Text style={styles.summaryValue}>{formatPrice(cartTotal)}</Text>
+          {errorMsg ? (
+            <View style={styles.errorBanner}>
+              <Ionicons name="alert-circle" size={18} color="#B91C1C" />
+              <Text style={styles.errorText}>{errorMsg}</Text>
             </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Delivery</Text>
-              <Text style={styles.summaryValue}>
-                {formatPrice(computedDelivery)}
+          ) : null}
+
+          {/* ─── 1. Student Details ─── */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Your Details</Text>
+
+            <Text style={styles.label}>Full Name *</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="person-outline" size={18} color={UOG_THEME.textMuted} />
+              <TextInput
+                style={styles.input}
+                placeholder="Write your full name"
+                placeholderTextColor={UOG_THEME.textMuted}
+                value={fullName}
+                onChangeText={setFullName}
+                autoCapitalize="words"
+                editable={!loading}
+              />
+            </View>
+
+            <Text style={styles.label}>Phone Number * (Required)</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="call-outline" size={18} color={UOG_THEME.green} />
+              <TextInput
+                style={styles.input}
+                placeholder="0912 345 678"
+                placeholderTextColor={UOG_THEME.textMuted}
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                editable={!loading}
+              />
+            </View>
+            <Text style={styles.helperText}>
+              We call this number when your rider reaches your spot.
+            </Text>
+
+            <Text style={styles.label}>Telegram Username (Optional)</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="paper-plane-outline" size={18} color="#0284C7" />
+              <Text style={styles.atPrefix}>@</Text>
+              <TextInput
+                style={[styles.input, { marginLeft: 2 }]}
+                placeholder="username (optional)"
+                placeholderTextColor={UOG_THEME.textMuted}
+                value={telegram.replace(/^@+/, '')}
+                onChangeText={(t) => setTelegram(t.replace(/\s+/g, ''))}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!loading}
+              />
+            </View>
+          </View>
+
+          {/* ─── 2. Campus & Spot ─── */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Where on Campus?</Text>
+
+            <Text style={styles.label}>Campus *</Text>
+            <TouchableOpacity
+              style={styles.dropdownBtn}
+              onPress={() => setCampusDropdownOpen((prev) => !prev)}
+              disabled={loading}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="school-outline" size={18} color={UOG_THEME.green} />
+              <Text style={styles.dropdownText}>
+                {CAMPUS_OPTIONS.find((c) => c.id === selectedCampus)?.label ||
+                  `${selectedCampus} Campus`}
               </Text>
-            </View>
-            {VAT_ENABLED && (
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>VAT (15%)</Text>
-                <Text style={styles.summaryValue}>
-                  {formatPrice(computedVat)}
-                </Text>
+              <Ionicons
+                name={campusDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color={UOG_THEME.textMuted}
+              />
+            </TouchableOpacity>
+
+            {campusDropdownOpen ? (
+              <View style={styles.dropdownMenu}>
+                {CAMPUS_OPTIONS.map((c, idx) => {
+                  const active = selectedCampus === c.id;
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      style={[
+                        styles.dropdownItem,
+                        idx > 0 && styles.dropdownItemBorder,
+                        active && styles.dropdownItemActive,
+                      ]}
+                      onPress={() => {
+                        setSelectedCampus(c.id);
+                        setCampusDropdownOpen(false);
+                      }}
+                      activeOpacity={0.85}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          active && styles.dropdownItemTextActive,
+                        ]}
+                      >
+                        {c.label}
+                      </Text>
+                      {active ? (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={UOG_THEME.green}
+                        />
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            )}
-            <View style={[styles.summaryRow, styles.totalRow]}>
-              <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalValue}>
-                {formatPrice(computedTotal)}
+            ) : null}
+
+            <Text style={styles.label}>Block / Dorm Room</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="business-outline" size={18} color={UOG_THEME.textMuted} />
+              <TextInput
+                style={styles.input}
+                placeholder="Write block or room (e.g. Block 14)"
+                placeholderTextColor={UOG_THEME.textMuted}
+                value={block}
+                onChangeText={setBlock}
+                editable={!loading}
+              />
+            </View>
+
+            <Text style={styles.label}>Other Place</Text>
+            <View style={styles.inputRow}>
+              <Ionicons name="location-outline" size={18} color={UOG_THEME.green} />
+              <TextInput
+                style={styles.input}
+                placeholder="Write exact place by hand"
+                placeholderTextColor={UOG_THEME.textMuted}
+                value={otherPlace}
+                onChangeText={setOtherPlace}
+                editable={!loading}
+              />
+            </View>
+
+            <View style={styles.previewBox}>
+              <Ionicons name="navigate-circle" size={18} color={UOG_THEME.green} />
+              <Text style={styles.previewText} numberOfLines={2}>
+                Deliver to: {formattedDropoff || `${selectedCampus} Campus`}
               </Text>
             </View>
           </View>
 
-          {/* ─── Delivery Address ─── */}
-          <Text style={styles.sectionTitle}>Delivery Address</Text>
+          {/* ─── 3. Delivery Note ─── */}
           <View style={styles.card}>
-            <Ionicons name="location" size={22} color={COLORS.primary} />
-            <View style={{ flex: 1, marginLeft: SIZES.md }}>
-              <Text style={styles.cardTitle}>Home</Text>
-              <Text style={styles.cardText}>
-                {street ? `${street}, ${city}` : `Enter your address in ${city}`}
-              </Text>
-            </View>
-          </View>
-
-          <TextInput
-            style={styles.input}
-            placeholder="Campus / Dorm Block & Room (e.g. Tewodros Block 14)"
-            value={street}
-            onChangeText={setStreet}
-            placeholderTextColor={COLORS.gray}
-            editable={!loading}
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="City / Sub-city"
-            value={city}
-            onChangeText={setCity}
-            placeholderTextColor={COLORS.gray}
-            editable={!loading}
-          />
-
-          {/* ─── Phone ─── */}
-          <Text style={styles.sectionTitle}>Phone Number</Text>
-          <View style={styles.card}>
-            <Ionicons name="call" size={22} color={COLORS.primary} />
+            <Text style={styles.cardTitle}>Extra Note (Optional)</Text>
             <TextInput
-              style={[
-                styles.input,
-                {
-                  flex: 1,
-                  marginBottom: 0,
-                  backgroundColor: 'transparent',
-                },
-              ]}
-              placeholder="+251 912 345 678"
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
-              placeholderTextColor={COLORS.gray}
+              style={styles.notesInput}
+              placeholder="Write any extra note..."
+              placeholderTextColor={UOG_THEME.textMuted}
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+              numberOfLines={2}
               editable={!loading}
             />
           </View>
 
-          {/* ─── Notes ─── */}
-          <Text style={styles.sectionTitle}>Order Notes (optional)</Text>
-          <TextInput
-            style={[styles.input, styles.notesInput]}
-            placeholder="Ring the bell, leave at door, etc."
-            value={notes}
-            onChangeText={setNotes}
-            placeholderTextColor={COLORS.gray}
-            multiline
-            editable={!loading}
-          />
-
-          {/* ─── Payment Method ─── */}
-          <Text style={styles.sectionTitle}>Payment Method</Text>
-          {PAYMENT_METHODS.map((method) => {
-            const selected = payment === method.id;
-            return (
-              <TouchableOpacity
-                key={method.id}
-                style={[
-                  styles.paymentOption,
-                  selected && styles.paymentSelected,
-                ]}
-                onPress={() => setPayment(method.id)}
-                disabled={loading}
-              >
-                <Ionicons
-                  name={method.icon as any}
-                  size={22}
-                  color={selected ? COLORS.primary : COLORS.gray}
-                />
-                <View style={styles.paymentTextWrap}>
-                  <Text
+          {/* ─── 4. Payment Method ─── */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>How to Pay</Text>
+            <View style={{ gap: 10, marginTop: 6 }}>
+              {PAYMENT_METHODS.map((method) => {
+                const selected = payment === method.id;
+                return (
+                  <TouchableOpacity
+                    key={method.id}
                     style={[
-                      styles.paymentText,
-                      selected && styles.paymentTextSelected,
+                      styles.paymentOption,
+                      selected && styles.paymentSelected,
                     ]}
+                    onPress={() => setPayment(method.id)}
+                    disabled={loading}
+                    activeOpacity={0.85}
                   >
-                    {method.label}
-                  </Text>
-                  <Text style={styles.paymentHint}>{method.hint}</Text>
-                </View>
-                {selected && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={22}
-                    color={COLORS.primary}
-                  />
-                )}
-              </TouchableOpacity>
-            );
-          })}
+                    <Ionicons
+                      name={method.icon}
+                      size={22}
+                      color={selected ? UOG_THEME.green : UOG_THEME.textMuted}
+                    />
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text
+                        style={[
+                          styles.paymentText,
+                          selected && styles.paymentTextSelected,
+                        ]}
+                      >
+                        {method.label}
+                      </Text>
+                      <Text style={styles.paymentHint}>{method.hint}</Text>
+                    </View>
+                    {selected ? (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={22}
+                        color={UOG_THEME.green}
+                      />
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
 
-          <View style={{ height: SIZES.xl }} />
+          {/* ─── 5. Order Summary ─── */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Your Order ({cart.length})</Text>
+            <View style={{ gap: 8, marginTop: 6 }}>
+              {cart.map((item) => (
+                <View key={item.foodId} style={styles.summaryRow}>
+                  <Text style={styles.summaryQty}>{item.quantity}x</Text>
+                  <Text style={styles.summaryName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <Text style={styles.summaryVal}>
+                    {formatPrice(item.price * item.quantity)}
+                  </Text>
+                </View>
+              ))}
+              <View style={styles.divider} />
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Items Total</Text>
+                <Text style={styles.summaryVal}>{formatPrice(cartTotal)}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Campus Delivery</Text>
+                <Text style={styles.summaryVal}>{formatPrice(computedDelivery)}</Text>
+              </View>
+              <View style={[styles.summaryRow, { marginTop: 4 }]}>
+                <Text style={styles.totalLabel}>Total</Text>
+                <Text style={styles.totalVal}>{formatPrice(computedTotal)}</Text>
+              </View>
+            </View>
+          </View>
         </ScrollView>
 
-        {/* ─── Footer ─── */}
+        {/* ─── Sticky Bottom Checkout Bar ─── */}
         <View style={styles.footer}>
           <View>
-            <Text style={styles.totalLabel}>Total</Text>
-            <Text style={styles.totalPrice}>
-              {formatPrice(computedTotal)}
-            </Text>
+            <Text style={styles.footerLabel}>Total to Pay</Text>
+            <Text style={styles.footerPrice}>{formatPrice(computedTotal)}</Text>
           </View>
           <TouchableOpacity
-            style={[styles.placeBtn, loading && { opacity: 0.6 }]}
+            style={[styles.placeBtn, loading && { opacity: 0.65 }]}
             onPress={handlePlaceOrder}
             disabled={loading}
+            activeOpacity={0.88}
           >
             {loading ? (
-              <ActivityIndicator color={COLORS.white} />
+              <ActivityIndicator color="#FFFFFF" />
             ) : (
               <>
                 <Ionicons
-                  name={
-                    payment === 'chapa' ? 'lock-closed' : 'checkmark-circle'
-                  }
-                  size={20}
-                  color={COLORS.white}
+                  name={payment === 'chapa' ? 'lock-closed' : 'checkmark-circle'}
+                  size={18}
+                  color="#FFFFFF"
                 />
                 <Text style={styles.placeBtnText}>
-                  {payment === 'chapa' ? 'Pay Now' : 'Place Order'}
+                  {payment === 'chapa' ? 'Pay with Chapa' : 'Place Order'}
                 </Text>
               </>
             )}
@@ -394,122 +558,231 @@ const CheckoutScreen = ({ route, navigation }: any) => {
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.white },
+  safe: { flex: 1, backgroundColor: UOG_THEME.background },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: SIZES.md,
-    paddingVertical: SIZES.md,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: UOG_THEME.border,
   },
-  headerTitle: { ...FONTS.h3, color: COLORS.dark },
-  sectionTitle: {
-    ...FONTS.h4,
-    color: COLORS.dark,
-    marginTop: SIZES.md,
-    marginBottom: SIZES.sm,
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: UOG_THEME.background,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  summaryCard: {
-    backgroundColor: COLORS.lightGray,
-    borderRadius: SIZES.radius,
-    padding: SIZES.md,
-    marginBottom: SIZES.md,
-  },
-  summaryRow: {
+  headerTitle: { fontSize: 19, fontWeight: '800', color: UOG_THEME.textDark },
+  headerSub: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 1 },
+
+  content: { padding: 16, gap: 14, paddingBottom: 28 },
+  errorBanner: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEE2E2',
+    padding: 12,
+    borderRadius: 12,
+  },
+  errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#B91C1C' },
+
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: UOG_THEME.textDark,
+    marginBottom: 4,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: UOG_THEME.textDark,
+    marginTop: 12,
     marginBottom: 6,
   },
-  summaryQty: {
-    ...FONTS.body,
-    color: COLORS.primary,
-    fontWeight: '700',
-    width: 36,
-  },
-  summaryName: { ...FONTS.body, color: COLORS.dark, flex: 1 },
-  summaryPrice: { ...FONTS.body, color: COLORS.dark, fontWeight: '600' },
-  summaryLabel: { ...FONTS.body, color: COLORS.gray },
-  summaryValue: { ...FONTS.body, color: COLORS.dark, fontWeight: '600' },
-  divider: {
-    height: 1,
-    backgroundColor: COLORS.border,
-    marginVertical: SIZES.sm,
-  },
-  totalRow: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    paddingTop: SIZES.sm,
-    marginTop: SIZES.sm,
-  },
-  totalLabel: { ...FONTS.h4, color: COLORS.dark },
-  totalValue: { ...FONTS.h3, color: COLORS.primary },
-  card: {
+  inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.lightGray,
-    borderRadius: SIZES.radius,
-    padding: SIZES.md,
-    marginBottom: SIZES.sm,
+    backgroundColor: UOG_THEME.background,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
   },
-  cardTitle: { ...FONTS.h4, color: COLORS.dark },
-  cardText: { ...FONTS.small, color: COLORS.gray, marginTop: 2 },
+  atPrefix: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0284C7',
+    marginLeft: 8,
+  },
   input: {
-    backgroundColor: COLORS.lightGray,
-    borderRadius: SIZES.radius,
-    paddingHorizontal: SIZES.md,
-    height: 48,
-    marginBottom: SIZES.sm,
-    ...FONTS.body,
-    color: COLORS.dark,
+    flex: 1,
+    marginLeft: 8,
+    fontSize: 14,
+    color: UOG_THEME.textDark,
   },
+  helperText: {
+    fontSize: 11,
+    color: UOG_THEME.textMuted,
+    marginTop: 4,
+  },
+
+  dropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: UOG_THEME.background,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
+  },
+  dropdownText: {
+    flex: 1,
+    marginLeft: 8,
+    fontSize: 14,
+    fontWeight: '700',
+    color: UOG_THEME.textDark,
+  },
+  dropdownMenu: {
+    marginTop: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  dropdownItemBorder: {
+    borderTopWidth: 1,
+    borderTopColor: '#F3F4F6',
+  },
+  dropdownItemActive: {
+    backgroundColor: UOG_THEME.greenLight,
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: UOG_THEME.textDark,
+  },
+  dropdownItemTextActive: {
+    color: UOG_THEME.green,
+    fontWeight: '800',
+  },
+
+  previewBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: UOG_THEME.greenLight,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    marginTop: 12,
+  },
+  previewText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: UOG_THEME.green,
+  },
+
   notesInput: {
-    height: 80,
-    paddingTop: SIZES.sm,
+    marginTop: 6,
+    backgroundColor: UOG_THEME.background,
+    borderWidth: 1,
+    borderColor: UOG_THEME.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 68,
+    fontSize: 14,
+    color: UOG_THEME.textDark,
     textAlignVertical: 'top',
   },
+
   paymentOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: SIZES.radius,
-    padding: SIZES.md,
-    marginBottom: SIZES.sm,
+    padding: 13,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: UOG_THEME.border,
+    backgroundColor: UOG_THEME.background,
   },
   paymentSelected: {
-    borderColor: COLORS.primary,
-    backgroundColor: '#FFF5F1',
+    borderColor: UOG_THEME.green,
+    backgroundColor: UOG_THEME.greenLight,
   },
-  paymentTextWrap: { flex: 1, marginLeft: SIZES.md },
-  paymentText: { ...FONTS.body, color: COLORS.gray },
-  paymentTextSelected: { color: COLORS.dark, fontWeight: '600' },
-  paymentHint: { ...FONTS.small, color: COLORS.gray, marginTop: 2 },
+  paymentText: { fontSize: 14, fontWeight: '700', color: UOG_THEME.textDark },
+  paymentTextSelected: { color: UOG_THEME.green },
+  paymentHint: { fontSize: 11, color: UOG_THEME.textMuted, marginTop: 2 },
+
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  summaryQty: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: UOG_THEME.green,
+    width: 28,
+  },
+  summaryName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: UOG_THEME.textDark,
+    marginRight: 8,
+  },
+  summaryLabel: { fontSize: 13, color: UOG_THEME.textMuted, fontWeight: '600' },
+  summaryVal: { fontSize: 13, fontWeight: '700', color: UOG_THEME.textDark },
+  divider: { height: 1, backgroundColor: '#F3F4F6', marginVertical: 4 },
+  totalLabel: { fontSize: 15, fontWeight: '800', color: UOG_THEME.textDark },
+  totalVal: { fontSize: 17, fontWeight: '800', color: UOG_THEME.green },
+
   footer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: SIZES.md,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
+    paddingHorizontal: SIZES.md,
+    paddingVertical: 12,
     backgroundColor: COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: UOG_THEME.border,
   },
-  totalPrice: { ...FONTS.h3, color: COLORS.primary },
+  footerLabel: { ...FONTS.small, color: COLORS.gray },
+  footerPrice: { fontSize: 19, fontWeight: '800', color: UOG_THEME.green },
   placeBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: SIZES.lg,
-    paddingVertical: SIZES.md,
-    borderRadius: SIZES.radius,
-    minWidth: 160,
+    gap: 8,
+    backgroundColor: UOG_THEME.green,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+    borderRadius: 14,
   },
-  placeBtnText: {
-    ...FONTS.h4,
-    color: COLORS.white,
-    marginLeft: SIZES.sm,
-  },
+  placeBtnText: { fontSize: 15, fontWeight: '800', color: '#FFFFFF' },
 });
 
 export default CheckoutScreen;

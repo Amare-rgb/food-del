@@ -107,6 +107,12 @@ api.interceptors.request.use(
 );
 
 // ─── Response interceptor ───
+let unauthorizedHandler: (() => void) | null = null;
+
+export const setUnauthorizedHandler = (handler: (() => void) | null) => {
+  unauthorizedHandler = handler;
+};
+
 api.interceptors.response.use(
   (response) => {
     console.log(`✅ [API] ${response.status} ${response.config.url}`);
@@ -118,16 +124,25 @@ api.interceptors.response.use(
         `❌ [API] Server ${error.response.status}:`,
         error.response.data
       );
-      if (error.response.status === 401) {
+      const reqUrl = String(error.config?.url || "");
+      const isAuthEndpoint =
+        reqUrl.includes("/auth/login") ||
+        reqUrl.includes("/auth/register") ||
+        reqUrl.includes("/auth/signup");
+      if (error.response.status === 401 && !isAuthEndpoint) {
         await AsyncStorage.multiRemove(["token", "user"]);
+        unauthorizedHandler?.();
       }
     } else if (error.request) {
+      const fullUrl =
+        (error.config?.baseURL || "") + (error.config?.url || "");
       console.log("❌ [API] Network Error — no response from server");
+      console.log("   URL:", fullUrl);
       console.log(
-        "   URL:",
-        (error.config?.baseURL || "") + (error.config?.url || "")
+        fullUrl.includes("fly.dev")
+          ? "   Hint: Fly.io app may be asleep — first request can take ~5s"
+          : "   Hint: Make sure the backend server is running (`cd backend && npm run dev`) on port 4000 and reachable from this device"
       );
-      console.log("   Hint: Fly.io app may be asleep — first request can take ~5s");
     } else {
       console.log("❌ [API] Setup error:", error.message);
     }
