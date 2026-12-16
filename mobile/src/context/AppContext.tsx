@@ -59,6 +59,7 @@ export interface DeliveryAddress {
 export interface Order {
   id: string;
   _id: string;
+  courierId?: string;
   total: number;
   totalAmount: number;
   status: string;
@@ -112,7 +113,7 @@ interface AppContextType {
   ) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  refreshCatalog: () => Promise<void>;
+  refreshCatalog: (targetUser?: User | null) => Promise<void>;
 
   placeOrder: (data: {
     paymentMethod: PaymentMethod;
@@ -121,6 +122,7 @@ interface AppContextType {
     deliveryLng?: number;
     deliveryAddr?: string;
     deliveryCampus?: string;
+    deliveryRegionId?: string;
     deliveryFee?: number;
     notes?: string;
   }) => Promise<Order>;
@@ -195,63 +197,76 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     try {
       if (role === 'seller') {
         const [mySellerRes, sellerOrdersRes] = await Promise.all([
-          sellerService.getMe().catch(() => null),
-          orderService.getSellerOrders().catch(() => ({ data: [] })),
+          sellerService.getMe(),
+          orderService.getSellerOrders(),
         ]);
-        if (mySellerRes?.data) {
-          const ownProfile = mySellerRes.data;
-          setSellers((prev) => {
-            const exists = prev.some((s) => s.id === ownProfile.id);
-            return exists
-              ? prev.map((s) => (s.id === ownProfile.id ? ownProfile : s))
-              : [ownProfile, ...prev];
-          });
-          setUser((prev) => (prev ? { ...prev, sellerProfile: ownProfile } : prev));
+        const ownOrders = sellerOrdersRes.data;
+        if (!Array.isArray(ownOrders)) {
+          throw new Error('The seller API returned an invalid dashboard response.');
         }
-        const list = Array.isArray(sellerOrdersRes?.data) ? sellerOrdersRes.data : [];
-        setCampusOrders(list);
+        const ownProfile = mySellerRes.data;
+        setSellers((prev) => {
+          const exists = prev.some((s) => s.id === ownProfile.id);
+          return exists
+            ? prev.map((s) => (s.id === ownProfile.id ? ownProfile : s))
+            : [ownProfile, ...prev];
+        });
+        setUser((prev) => (prev ? { ...prev, sellerProfile: ownProfile } : prev));
+        setCampusOrders(ownOrders);
       } else if (role === 'rider' || role === 'courier') {
         const [pendingRes, mineRes] = await Promise.all([
-          orderService.listPending().catch(() => ({ data: [] })),
-          orderService.getMyOrders().catch(() => ({ data: [] })),
+          orderService.listPending(),
+          orderService.getMyOrders(),
         ]);
+        if (!Array.isArray(pendingRes?.data) || !Array.isArray(mineRes?.data)) {
+          throw new Error('The delivery API returned an invalid dashboard response.');
+        }
         const merged = new Map<string, CampusOrder>();
-        for (const o of mineRes?.data || []) merged.set(o.id, o);
-        for (const o of pendingRes?.data || []) merged.set(o.id, o);
+        for (const o of mineRes.data) merged.set(o.id, o);
+        for (const o of pendingRes.data) merged.set(o.id, o);
         const list = Array.from(merged.values());
         setCampusOrders(list);
-        setOrders(mineRes?.data || []);
+        setOrders(mineRes.data);
       } else {
-        const res = await orderService.getMyOrders().catch(() => ({ data: [] }));
-        setOrders(res?.data || []);
+        const res = await orderService.getMyOrders();
+        if (!Array.isArray(res?.data)) {
+          throw new Error('The orders API returned an invalid response.');
+        }
+        setOrders(res.data);
       }
     } catch (e) {
-      console.log('Role data load error:', e);
+      console.error('Role data load error:', e);
+      throw e;
     }
   }, []);
 
-  const refreshCatalog = useCallback(async () => {
+  const refreshCatalog = useCallback(async (targetUser: User | null = user) => {
     setCatalogLoading(true);
     try {
       const [sellersRes, foodsRes] = await Promise.all([
-        sellerService.listPublic().catch(() => null),
-        api.get('/foods').then((r) => r.data).catch(() => null),
+        sellerService.listPublic(),
+        targetUser?.role === 'seller'
+          ? sellerService.getMyProducts()
+          : api.get('/foods').then((r) => r.data),
       ]);
 
-      if (Array.isArray(sellersRes?.data)) {
-        setSellers(sellersRes.data);
+      if (!Array.isArray(sellersRes?.data)) {
+        throw new Error('The sellers API returned an invalid response.');
       }
+      setSellers(sellersRes.data);
       if (Array.isArray(foodsRes)) {
         setProducts(foodsRes.map(normalizeProduct));
       } else if (Array.isArray(foodsRes?.data)) {
         setProducts(foodsRes.data.map(normalizeProduct));
+      } else {
+        throw new Error('The foods API returned an invalid response.');
       }
     } catch (e) {
-      console.log('Catalog load error:', e);
+      console.error('Catalog load error:', e);
     } finally {
       setCatalogLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -292,8 +307,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         } catch {}
       }
 
-      await refreshCatalog();
-
+      let bootstrappedUser: User | null = null;
       if (storedToken && storedUser) {
         if (storedToken.startsWith('local-token-')) {
           await AsyncStorage.multiRemove(['token', 'user']);
@@ -303,12 +317,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           try {
             const res = await authService.me();
             const freshUser: User = res.user;
+            bootstrappedUser = freshUser;
             setUser(freshUser);
             if (freshUser.campus) setCampusState(freshUser.campus);
             if (freshUser.dormBlock !== undefined) setDormBlock(freshUser.dormBlock || '');
             if (freshUser.dormRoom !== undefined) setDormRoom(freshUser.dormRoom || '');
             await AsyncStorage.setItem('user', JSON.stringify(freshUser));
-            await loadRoleData(freshUser);
           } catch {
             await AsyncStorage.multiRemove(['token', 'user']);
             setToken(null);
@@ -316,6 +330,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           }
         }
       }
+
+      await refreshCatalog(bootstrappedUser);
+      if (bootstrappedUser) await loadRoleData(bootstrappedUser);
     } catch (e) {
       console.log('Bootstrap error:', e);
     } finally {
@@ -394,7 +411,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     await AsyncStorage.setItem('token', res.token);
     await AsyncStorage.setItem('user', JSON.stringify(loggedInUser));
 
-    await Promise.all([refreshCatalog(), loadRoleData(loggedInUser)]);
+    await Promise.all([refreshCatalog(loggedInUser), loadRoleData(loggedInUser)]);
     return loggedInUser;
   };
 
@@ -416,7 +433,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setToken(res.token);
     await AsyncStorage.setItem('token', res.token);
     await AsyncStorage.setItem('user', JSON.stringify(newUser));
-    await Promise.all([refreshCatalog(), loadRoleData(newUser)]);
+    await Promise.all([refreshCatalog(newUser), loadRoleData(newUser)]);
 
     return newUser;
   };
@@ -470,6 +487,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     deliveryLng?: number;
     deliveryAddr?: string;
     deliveryCampus?: string;
+    deliveryRegionId?: string;
     deliveryFee?: number;
     notes?: string;
   }): Promise<Order> => {
@@ -491,6 +509,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       deliveryAddress: data.deliveryAddress,
       deliveryAddr: flatAddr,
       deliveryCampus: data.deliveryCampus || String(campus),
+      deliveryRegionId: data.deliveryRegionId,
       deliveryFee: data.deliveryFee,
       deliveryLat: lat,
       deliveryLng: lng,

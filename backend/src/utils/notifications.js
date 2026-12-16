@@ -2,14 +2,14 @@ const { prisma } = require("../lib/prisma");
 
 async function sendPush(userId, title, body, data = {}) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user || !user.pushToken) return;
+  if (!user || !user.fcmToken) return;
 
   try {
     await fetch(process.env.EXPO_PUSH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        to: user.pushToken,
+        to: user.fcmToken,
         sound: "default",
         title,
         body,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -10,8 +10,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 
 import { useApp } from '../../context/AppContext';
+import { gpsService } from '../../services/gps.service';
 import { formatPrice } from '../../utils/format';
 import { UOG_THEME } from '../../data/campusData';
 import SlideToCompleteButton from '../../components/SlideToCompleteButton';
@@ -19,6 +21,11 @@ import SlideToCompleteButton from '../../components/SlideToCompleteButton';
 const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
   const { campusOrders, updateCampusOrderStatus } = useApp();
   const [notice, setNotice] = useState<string | null>(null);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
+  const [sharingLocation, setSharingLocation] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
+  const [currentLocation, setCurrentLocation] = useState<Location.LocationObject | null>(null);
+  const [liveEta, setLiveEta] = useState<string | null>(null);
 
   const activeOrder = useMemo(() => {
     const targetId = route?.params?.orderId;
@@ -33,6 +40,92 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
       }) || null
     );
   }, [campusOrders, route?.params?.orderId]);
+
+  useEffect(() => {
+    if (!activeOrder || !['picked_up', 'on_the_way'].includes(String(activeOrder.status).toLowerCase())) {
+      setSharingLocation(false);
+      return;
+    }
+
+    let active = true;
+    let subscription: Location.LocationSubscription | null = null;
+    const startLocationUpdates = async () => {
+      try {
+        const permission = await Location.requestForegroundPermissionsAsync();
+        if (permission.status !== 'granted') {
+          throw new Error('Location permission is required to share your delivery location.');
+        }
+
+        subscription = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.Balanced,
+            timeInterval: 10000,
+            distanceInterval: 20,
+          },
+          (position) => {
+            if (!active) return;
+            setCurrentLocation(position);
+            setTrackingError(null);
+            setSharingLocation(true);
+            void gpsService.updateCourierLocation({
+              lat: position.coords.latitude,
+              lng: position.coords.longitude,
+              heading: position.coords.heading ?? 0,
+              speed: position.coords.speed ?? 0,
+              accuracy: position.coords.accuracy ?? 0,
+              orderId: activeOrder.id,
+            }).then((response) => {
+              if (!active) return;
+              setLiveEta(response.eta?.etaText || null);
+            }).catch((error: unknown) => {
+              if (!active) return;
+              setSharingLocation(false);
+              setTrackingError(error instanceof Error ? error.message : 'Could not share your live location.');
+            });
+          }
+        );
+      } catch (error) {
+        if (active) {
+          setSharingLocation(false);
+          setTrackingError(error instanceof Error ? error.message : 'Could not start location sharing.');
+        }
+      }
+    };
+
+    void startLocationUpdates();
+    return () => {
+      active = false;
+      subscription?.remove();
+    };
+  }, [activeOrder?.id, activeOrder?.status]);
+
+  const openDirections = async () => {
+    if (!activeOrder) return;
+    const destination =
+      typeof activeOrder.deliveryLat === 'number' && typeof activeOrder.deliveryLng === 'number'
+        ? `${activeOrder.deliveryLat},${activeOrder.deliveryLng}`
+        : encodeURIComponent(activeOrder.deliveryAddr || `${activeOrder.campus || 'UoG'} campus`);
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${destination}`;
+    try {
+      await Linking.openURL(url);
+    } catch {
+      setNotice('Could not open directions on this device.');
+    }
+  };
+
+  const handleCompleteDelivery = async () => {
+    if (!activeOrder || isCompleting) return;
+    setIsCompleting(true);
+    setNotice(null);
+    try {
+      await updateCampusOrderStatus(activeOrder.id, 'delivered');
+      setNotice(`Order #${activeOrder.id.slice(-6).toUpperCase()} delivered! Earned ${formatPrice(fee)}.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not confirm delivery. Please try again.');
+    } finally {
+      setIsCompleting(false);
+    }
+  };
 
   const handleContact = async (type: 'tel' | 'sms', phone?: string) => {
     if (!phone) return setNotice('Phone number unavailable.');
@@ -74,7 +167,7 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
   const fee = Number(activeOrder.deliveryFee ?? 15);
   const cashDue =
     activeOrder.cashToCollect ??
-    Number(activeOrder.totalAmount ?? activeOrder.total ?? 0) + fee;
+    Number(activeOrder.totalAmount ?? activeOrder.total ?? 0);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -104,7 +197,11 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
 
             <View style={styles.dashedConnector}>
               <Ionicons name="bicycle" size={22} color={UOG_THEME.gold} />
-              <Text style={styles.routeDist}>UoG Campus Shortcut • 0.8 km</Text>
+              <Text style={styles.routeDist}>
+                {sharingLocation
+                  ? `Live location shared${liveEta ? ` · ETA ${liveEta}` : ''} · ${currentLocation?.coords.latitude.toFixed(5)}, ${currentLocation?.coords.longitude.toFixed(5)}`
+                  : trackingError || 'Waiting for GPS location'}
+              </Text>
             </View>
 
             <View style={[styles.mapPinCard, { backgroundColor: UOG_THEME.amber }]}>
@@ -121,6 +218,11 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
             </View>
           </View>
         </View>
+
+        <TouchableOpacity style={styles.directionsBtn} onPress={() => void openDirections()}>
+          <Ionicons name="navigate-outline" size={18} color="#FFFFFF" />
+          <Text style={styles.directionsText}>Open directions</Text>
+        </TouchableOpacity>
 
         {/* Customer Card */}
         <View style={styles.card}>
@@ -167,10 +269,9 @@ const RiderDeliveryMapScreen = ({ route, navigation }: any) => {
         </View>
 
         <SlideToCompleteButton
-          onComplete={() => {
-            updateCampusOrderStatus(activeOrder.id, 'delivered');
-            setNotice(`Order #${activeOrder.id} delivered! Earned ${formatPrice(fee)}.`);
-          }}
+          onComplete={handleCompleteDelivery}
+          disabled={isCompleting}
+          label={isCompleting ? 'Confirming delivery…' : 'Slide to Complete Delivery'}
         />
       </ScrollView>
 
@@ -249,6 +350,16 @@ const styles = StyleSheet.create({
     paddingLeft: 14,
     paddingVertical: 4,
   },
+  directionsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: UOG_THEME.green,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  directionsText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   routeDist: { fontSize: 12, fontWeight: '700', color: UOG_THEME.green },
   card: {
     backgroundColor: '#FFFFFF',

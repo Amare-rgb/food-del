@@ -18,6 +18,7 @@
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "We need access to your photos so you can upload a profile avatar and food images.",
         "NSCameraUsageDescription": "We need access to your camera so you can take a photo for your profile.",
+        "NSLocationWhenInUseUsageDescription": "Your location is shared with the customer while you are delivering their order.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -49,6 +50,12 @@
       "expo-font",
       "expo-web-browser",
       "expo-image-picker",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Your location is shared with the customer while you are delivering their order."
+        }
+      ],
       "expo-notifications",
       [
         "expo-media-library",

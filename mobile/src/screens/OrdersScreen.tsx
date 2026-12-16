@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   ScrollView,
   Image,
   Alert,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,6 +20,7 @@ import { useApp, Order } from '../context/AppContext';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
 import { formatPrice } from '../utils/format';
 import { API_URL, apiClient } from '../utils/api';
+import { gpsService, type CourierTracking } from '../services/gps.service';
 
 const SERVER_URL = API_URL.replace(/\/api\/?$/, '');
 
@@ -76,23 +78,109 @@ const OrdersScreen = ({ navigation }: any) => {
   const { orders, refreshOrders } = useApp();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Order | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [courierTracking, setCourierTracking] = useState<CourierTracking | null>(null);
+  const [trackingError, setTrackingError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const status = String(selected?.status || '').toLowerCase();
+    if (!selected?.courierId || !['picked_up', 'on_the_way'].includes(status)) {
+      setCourierTracking(null);
+      setTrackingError(null);
+      return;
+    }
+
+    let active = true;
+    const loadTracking = async () => {
+      try {
+        const data = await gpsService.getCourierForOrder(selected.id);
+        if (active) {
+          setCourierTracking(data);
+          setTrackingError(null);
+        }
+      } catch (error: any) {
+        if (active) {
+          setTrackingError(
+            error?.response?.data?.error ||
+              error?.message ||
+              'Live location is not available yet.'
+          );
+        }
+      }
+    };
+
+    void loadTracking();
+    const interval = setInterval(() => void loadTracking(), 15000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [selected?.id, selected?.courierId, selected?.status]);
+
+  const openCourierLocation = async () => {
+    if (!courierTracking) return;
+    const { lat, lng } = courierTracking.location;
+    try {
+      await Linking.openURL(
+        `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+      );
+    } catch {
+      setTrackingError('Could not open the courier location in Maps.');
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
-      (async () => {
-        setLoading(true);
-        await refreshOrders();
-        setLoading(false);
-      })();
-    }, [])
+      let active = true;
+      const loadOrders = async () => {
+        try {
+          await refreshOrders();
+          if (active) setLoadError(null);
+        } catch (error: any) {
+          if (active) {
+            setLoadError(error?.message || 'Could not load your orders.');
+          }
+        } finally {
+          if (active) setLoading(false);
+        }
+      };
+
+      setLoading(true);
+      void loadOrders();
+      const interval = setInterval(() => {
+        void loadOrders();
+      }, 15000);
+      return () => {
+        active = false;
+        clearInterval(interval);
+      };
+    }, [refreshOrders])
   );
+
+  useEffect(() => {
+    if (!selected) return;
+    const latestOrder = orders.find((order) => getId(order) === getId(selected));
+    if (
+      latestOrder &&
+      (latestOrder.status !== selected.status ||
+        latestOrder.courierId !== selected.courierId)
+    ) {
+      setSelected(latestOrder);
+    }
+  }, [orders, selected]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await refreshOrders();
-    setRefreshing(false);
+    try {
+      await refreshOrders();
+      setLoadError(null);
+    } catch (error: any) {
+      setLoadError(error?.message || 'Could not refresh your orders.');
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const formatDate = (iso: string) => {
@@ -230,6 +318,7 @@ const OrdersScreen = ({ navigation }: any) => {
         </View>
         <View style={styles.emptyContainer}>
           <Ionicons name="receipt-outline" size={80} color={COLORS.gray} />
+          {loadError ? <Text style={styles.loadError}>{loadError}</Text> : null}
           <Text style={styles.emptyTitle}>No orders yet</Text>
           <Text style={styles.emptyText}>Your orders will appear here</Text>
           <TouchableOpacity
@@ -267,6 +356,9 @@ const OrdersScreen = ({ navigation }: any) => {
         contentContainerStyle={{ padding: SIZES.md }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+        ListHeaderComponent={
+          loadError ? <Text style={styles.loadError}>{loadError}</Text> : undefined
         }
         ListEmptyComponent={<Text style={styles.empty}>No orders found</Text>}
       />
@@ -336,6 +428,45 @@ const OrdersScreen = ({ navigation }: any) => {
                       </Text>
                     </View>
                   )}
+
+                  {!!selected.courierId &&
+                    ['picked_up', 'on_the_way'].includes(selectedNormalized) && (
+                      <View style={styles.trackingCard}>
+                        <Text style={styles.modalSection}>Live delivery tracking</Text>
+                        {courierTracking ? (
+                          <>
+                            <Text style={styles.infoText}>
+                              Rider: {courierTracking.courier.name}
+                              {courierTracking.eta
+                                ? ` · ETA ${courierTracking.eta.etaText}`
+                                : ''}
+                            </Text>
+                            <Text style={styles.infoText}>
+                              Last location: {courierTracking.location.lat.toFixed(5)},{' '}
+                              {courierTracking.location.lng.toFixed(5)}
+                            </Text>
+                            <TouchableOpacity
+                              style={styles.trackMapBtn}
+                              onPress={() => void openCourierLocation()}
+                            >
+                              <Ionicons
+                                name="navigate-outline"
+                                size={16}
+                                color={COLORS.white}
+                              />
+                              <Text style={styles.trackMapBtnText}>
+                                View rider location
+                              </Text>
+                            </TouchableOpacity>
+                          </>
+                        ) : (
+                          <Text style={styles.infoText}>
+                            {trackingError ||
+                              'Waiting for the rider to share their location…'}
+                          </Text>
+                        )}
+                      </View>
+                    )}
 
                   <Text style={styles.modalSection}>Items</Text>
                   {selected.items?.map((it: any, idx: number) => {
@@ -431,8 +562,29 @@ const OrdersScreen = ({ navigation }: any) => {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.lightGray },
+  trackingCard: {
+    marginTop: SIZES.md,
+    padding: SIZES.md,
+    gap: 8,
+    borderRadius: 12,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  trackMapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 4,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary,
+  },
+  trackMapBtnText: { color: COLORS.white, fontWeight: '700', fontSize: 13 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { ...FONTS.body, color: COLORS.gray, marginTop: SIZES.md },
+  loadError: { color: COLORS.danger, fontSize: 13, margin: SIZES.md },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

@@ -48,6 +48,8 @@ export interface Food {
   category?: string;
   rating?: number;
   isPopular?: boolean;
+  isNew?: boolean;
+  isMostSold?: boolean;
   isAvailable?: boolean;
   inStock?: boolean;
 }
@@ -79,6 +81,16 @@ export interface Seller {
   subscriptionExpiry: string;
   subscriptionPlan?: string;
   deliveryFee?: number;
+}
+
+export interface DeliveryRegion {
+  id: string;
+  sellerId: string;
+  name: string;
+  description?: string | null;
+  deliveryFee: number;
+  isActive: boolean;
+  seller?: Pick<Seller, "id" | "businessName" | "campus">;
 }
 
 export interface OrderStats {

@@ -12,6 +12,7 @@ const API_PORT = 4000;
 
 const getBaseUrl = (): string => {
   const override =
+    process.env.EXPO_PUBLIC_API_URL ??
     Constants.expoConfig?.extra?.apiUrl ??
     (Constants as any).manifest?.extra?.apiUrl;
   if (typeof override === "string" && override.length > 0) {

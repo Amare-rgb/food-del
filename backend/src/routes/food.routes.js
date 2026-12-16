@@ -2,6 +2,8 @@ const express = require("express");
 const router = express.Router();
 const {
   getFoods,
+  getAllFoods,
+  getMyFoods,
   createFood,
   updateFood,
   uploadFoodImage,
@@ -12,6 +14,8 @@ const { authenticate, requireRole } = require("../middleware/auth");
 
 // ─── Public ───
 router.get("/", getFoods);
+router.get("/mine", authenticate, requireRole("seller"), getMyFoods);
+router.get("/all", authenticate, requireRole("admin"), getAllFoods);
 
 // ─── Admin & Seller ───
 

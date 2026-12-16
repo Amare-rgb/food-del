@@ -120,9 +120,10 @@ model SellerProfile {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  menuItems MenuItem[]
-  orders    Order[]
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menuItems       MenuItem[]
+  orders          Order[]
+  deliveryRegions DeliveryRegion[]
 
   @@index([campus])
   @@index([isApproved])
@@ -168,19 +169,20 @@ model MenuItem {
 // ─────────────────────────────────────────────────────────────
 
 model Order {
-  id             String      @id @default(uuid())
-  customerId     String
-  courierId      String?
-  sellerId       String?
-  sellerName     String?
-  deliveryCampus String?
-  deliveryFee    Float       @default(15)
-  status         OrderStatus @default(pending)
-  totalAmount    Float
-  deliveryLat    Float
-  deliveryLng    Float
-  deliveryAddr   String?
-  items          Json        // keep for v1 (migrate to OrderItem later)
+  id               String      @id @default(uuid())
+  customerId       String
+  courierId        String?
+  sellerId         String?
+  deliveryRegionId String?
+  sellerName       String?
+  deliveryCampus   String?
+  deliveryFee      Float       @default(15)
+  status           OrderStatus @default(pending)
+  totalAmount      Float
+  deliveryLat      Float
+  deliveryLng      Float
+  deliveryAddr     String?
+  items            Json        // keep for v1 (migrate to OrderItem later)
 
   paymentMethod String?   @default("cash")    // "cash" | "chapa"
   paymentStatus String?   @default("pending") // "pending" | "paid" | "failed"
@@ -194,16 +196,36 @@ model Order {
   customer        User               @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Cascade)
   courier         User?              @relation("CourierOrders",  fields: [courierId],  references: [id], onDelete: SetNull)
   seller          SellerProfile?     @relation(fields: [sellerId],   references: [id], onDelete: SetNull)
+  deliveryRegion  DeliveryRegion?    @relation(fields: [deliveryRegionId], references: [id], onDelete: SetNull)
   locationHistory LocationHistory[]
   orderItems      OrderItem[]
 
   @@index([customerId])
   @@index([courierId])
   @@index([sellerId])
+  @@index([deliveryRegionId])
   @@index([status])
   @@index([createdAt])
   @@index([paymentStatus])
   @@map("orders")
+}
+
+model DeliveryRegion {
+  id          String   @id @default(uuid())
+  sellerId    String
+  name        String
+  description String?
+  deliveryFee Float    @default(15)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  seller SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@unique([sellerId, name])
+  @@index([sellerId, isActive])
+  @@map("delivery_regions")
 }
 
 // ─────────────────────────────────────────────────────────────

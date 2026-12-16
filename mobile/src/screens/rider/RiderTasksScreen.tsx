@@ -20,6 +20,7 @@ import type { Order } from '../../types/types';
 const RiderTasksScreen = ({ navigation }: any) => {
   const { user, campusOrders, updateCampusOrderStatus, logout } = useApp();
   const [notice, setNotice] = useState<string | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
 
   const activeTasks = useMemo(
     () =>
@@ -54,6 +55,43 @@ const RiderTasksScreen = ({ navigation }: any) => {
     }
   };
 
+  const handleStartDelivery = async (order: Order) => {
+    setNotice(null);
+    setUpdatingOrderId(order.id);
+    try {
+      if (String(order.status).toLowerCase() !== 'picked_up') {
+        await updateCampusOrderStatus(order.id, 'picked_up');
+      }
+      await updateCampusOrderStatus(order.id, 'on_the_way');
+      navigation.navigate('RiderDeliveryMap', { orderId: order.id });
+    } catch (error: any) {
+      setNotice(
+        error?.response?.data?.error ||
+          error?.message ||
+          'Could not accept the order and start the delivery.'
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const handleCompleteDelivery = async (order: Order, fee: number) => {
+    setNotice(null);
+    setUpdatingOrderId(order.id);
+    try {
+      await updateCampusOrderStatus(order.id, 'delivered');
+      setNotice(`Delivery completed! Earned ${formatPrice(fee)}.`);
+    } catch (error: any) {
+      setNotice(
+        error?.response?.data?.error ||
+          error?.message ||
+          'Could not confirm delivery. Please try again.'
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
   const renderTask = ({ item }: { item: Order }) => {
     const statusKey = String(item.status).toLowerCase();
     const isCod =
@@ -61,7 +99,7 @@ const RiderTasksScreen = ({ navigation }: any) => {
       String(item.paymentStatus || '').toLowerCase() !== 'paid';
     const cashAmount =
       item.cashToCollect ??
-      Number(item.totalAmount ?? item.total ?? 0) + Number(item.deliveryFee ?? 15);
+      Number(item.totalAmount ?? item.total ?? 0);
     const fee = Number(item.deliveryFee ?? 15);
 
     return (
@@ -154,28 +192,30 @@ const RiderTasksScreen = ({ navigation }: any) => {
         </View>
 
         {/* Actions */}
-        {statusKey === 'ready_for_pickup' || statusKey === 'preparing' ? (
+        {statusKey === 'ready_for_pickup' || statusKey === 'preparing' || statusKey === 'picked_up' ? (
           <TouchableOpacity
-            style={styles.startBtn}
+            style={[styles.startBtn, (statusKey === 'preparing' || updatingOrderId === item.id) && { opacity: 0.6 }]}
             onPress={() => {
-              updateCampusOrderStatus(item.id, 'on_the_way');
-              navigation.navigate('RiderDeliveryMap', { orderId: item.id });
+              if (statusKey !== 'preparing') void handleStartDelivery(item);
             }}
+            disabled={statusKey === 'preparing' || updatingOrderId === item.id}
             activeOpacity={0.85}
           >
             <Ionicons name="navigate" size={18} color="#FFFFFF" />
             <Text style={styles.startBtnText}>
               {statusKey === 'preparing'
-                ? 'Waiting Prep — Open Route'
-                : 'Pick Up & Start Delivery'}
+                ? 'Waiting for food to be ready'
+                : statusKey === 'picked_up'
+                  ? 'Start Delivery'
+                  : updatingOrderId === item.id
+                    ? 'Accepting order…'
+                    : 'Accept & Start Delivery'}
             </Text>
           </TouchableOpacity>
         ) : (
           <SlideToCompleteButton
-            onComplete={() => {
-              updateCampusOrderStatus(item.id, 'delivered');
-              setNotice(`Delivery completed! Earned ${formatPrice(fee)}.`);
-            }}
+            onComplete={() => handleCompleteDelivery(item, fee)}
+            disabled={updatingOrderId === item.id}
           />
         )}
       </View>

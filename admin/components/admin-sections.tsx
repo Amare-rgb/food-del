@@ -2,12 +2,59 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import type { AdminUser, Food, Order, OrderStats, Seller } from "@/lib/types";
-import { EmptyState, Field, Modal, SearchBox, StatusBadge, TableFrame, formatDate, formatMoney, humanize, inputClass } from "./admin-ui";
+import type { AdminUser, DeliveryRegion, Food, Order, OrderStats, OrderStatus, Seller, UserRole } from "@/lib/types";
+import { EmptyState, Field, Modal, ORDER_STATUSES, SearchBox, StatusBadge, TableFrame, USER_ROLES, formatDate, formatMoney, humanize, inputClass } from "./admin-ui";
 
 type UserResponse = { user: AdminUser };
 const selectClass = "rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-600 outline-none";
 const btnPrimary = "rounded-xl bg-brand-600 px-3.5 py-2.5 text-sm font-bold text-white hover:bg-brand-700";
+
+function PaginationControls({
+  page,
+  pageCount,
+  itemCount,
+  pageSize,
+  onPageChange,
+}: {
+  page: number;
+  pageCount: number;
+  itemCount: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+}) {
+  const firstItem = itemCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastItem = Math.min(page * pageSize, itemCount);
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-slate-500">
+        Showing <span className="font-semibold text-slate-700">{firstItem}–{lastItem}</span> of{" "}
+        <span className="font-semibold text-slate-700">{itemCount}</span>
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onPageChange(page - 1)}
+          disabled={page <= 1}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span className="min-w-16 text-center text-sm font-semibold text-slate-600">
+          {page} / {pageCount}
+        </span>
+        <button
+          type="button"
+          onClick={() => onPageChange(page + 1)}
+          disabled={page >= pageCount}
+          className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function Overview({
   stats,
@@ -57,10 +104,14 @@ export function OrderTable({
   orders,
   compact = false,
   onDelete,
+  onStatusChange,
+  busy = false,
 }: {
   orders: Order[];
   compact?: boolean;
   onDelete?: (id: string) => void;
+  onStatusChange?: (id: string, status: OrderStatus) => void;
+  busy?: boolean;
 }) {
   if (!orders.length) return <EmptyState title="No orders found" message="New orders will appear here as soon as they are placed." />;
   return (
@@ -74,7 +125,7 @@ export function OrderTable({
             <th className="px-5 py-3.5">Date</th>
             <th className="px-5 py-3.5">Total</th>
             <th className="px-5 py-3.5">Status</th>
-            {onDelete && <th className="px-5 py-3.5 text-right">Actions</th>}
+            {(onDelete || onStatusChange) && <th className="px-5 py-3.5 text-right">Actions</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -96,11 +147,26 @@ export function OrderTable({
                 <td className="px-5 py-4 text-slate-500">{formatDate(order.createdAt)}</td>
                 <td className="px-5 py-4 font-semibold text-slate-800">{formatMoney(order.totalAmount ?? order.total ?? 0)}</td>
                 <td className="px-5 py-4"><StatusBadge status={order.status} /></td>
-                {onDelete && (
+                {(onDelete || onStatusChange) && (
                   <td className="px-5 py-4 text-right">
-                    <button type="button" aria-label="Delete order" onClick={() => onDelete(order.id)} className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600">
-                      Delete
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      {onStatusChange && (
+                        <select
+                          value={order.status}
+                          onChange={(event) => onStatusChange(order.id, event.target.value as OrderStatus)}
+                          disabled={busy}
+                          aria-label={`Update status for order ${order.id}`}
+                          className={selectClass}
+                        >
+                          {ORDER_STATUSES.map((status) => <option key={status} value={status}>{humanize(status)}</option>)}
+                        </select>
+                      )}
+                      {onDelete && (
+                        <button type="button" aria-label="Delete order" onClick={() => onDelete(order.id)} className="rounded-lg px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-600">
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </td>
                 )}
               </tr>
@@ -113,44 +179,185 @@ export function OrderTable({
 }
 
 export function OrdersSection({
-  orders, search, setSearch, onDelete,
+  orders, search, setSearch, onDelete, onStatusChange, busy,
 }: {
   orders: Order[]; search: string; setSearch: (v: string) => void; onDelete: (id: string) => void;
+  onStatusChange: (id: string, status: OrderStatus) => void; busy: boolean;
 }) {
+  const pageSize = 20;
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(orders.length / pageSize));
+  const visibleOrders = orders.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
   return (
     <TableFrame
       title="Order management"
-      description={`${orders.length} orders · statuses are read-only and sync from seller and delivery updates.`}
+      description={`${orders.length} orders · delivery status updates are separate from payment verification.`}
       actions={<SearchBox value={search} onChange={setSearch} placeholder="Search customer or ID" />}
     >
-      <OrderTable orders={orders} onDelete={onDelete} />
+      <OrderTable orders={visibleOrders} onDelete={onDelete} onStatusChange={onStatusChange} busy={busy} />
+      {orders.length > 0 && (
+        <PaginationControls
+          page={page}
+          pageCount={pageCount}
+          itemCount={orders.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+        />
+      )}
     </TableFrame>
   );
 }
 
+function FoodFormModal({
+  food,
+  sellers,
+  defaultSellerId,
+  onClose,
+  onSave,
+}: {
+  food: Food | null;
+  sellers: Seller[];
+  defaultSellerId: string;
+  onClose: () => void;
+  onSave: (data: Record<string, string | number | boolean>) => Promise<void>;
+}) {
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <Modal title={food ? `Edit ${food.name}` : "Create food item"} onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setSaving(true);
+          const form = new FormData(event.currentTarget);
+          try {
+            await onSave({
+              name: String(form.get("name") || "").trim(),
+              description: String(form.get("description") || "").trim(),
+              price: Number(form.get("price")),
+              category: String(form.get("category") || "").trim(),
+              imageUrl: String(form.get("imageUrl") || "").trim(),
+              ...(!food && { sellerId: String(form.get("sellerId") || "") }),
+              isAvailable: form.get("isAvailable") === "on",
+              isPopular: form.get("isPopular") === "on",
+              isNew: form.get("isNew") === "on",
+              isMostSold: form.get("isMostSold") === "on",
+            });
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Food name"><input className={inputClass} name="name" defaultValue={food?.name} required minLength={2} /></Field>
+          {food ? (
+            <Field label="Seller"><input className={inputClass} value={food.sellerName || "Current seller"} readOnly /></Field>
+          ) : (
+            <Field label="Seller">
+              <select className={inputClass} name="sellerId" defaultValue={defaultSellerId !== "all" ? defaultSellerId : ""} required>
+                <option value="" disabled>Select seller</option>
+                {sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.businessName} · {seller.campus}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label="Price (ETB)"><input className={inputClass} name="price" type="number" min="0.01" step="0.01" defaultValue={food?.price} required /></Field>
+          <Field label="Category"><input className={inputClass} name="category" defaultValue={food?.category || "Lunch"} required /></Field>
+          <Field label="Hosted image URL"><input className={inputClass} name="imageUrl" type="url" defaultValue={food?.imageUrl} placeholder="https://…" /></Field>
+        </div>
+        <Field label="Description"><textarea className={inputClass} name="description" rows={3} defaultValue={food?.description} /></Field>
+        <div className="flex flex-wrap gap-5">
+          {[
+            ["isAvailable", "Available", food?.isAvailable ?? food?.inStock ?? true],
+            ["isPopular", "Popular", food?.isPopular ?? false],
+            ["isNew", "New item", food?.isNew ?? false],
+            ["isMostSold", "Most sold", food?.isMostSold ?? false],
+          ].map(([name, label, checked]) => (
+            <label key={String(name)} className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input type="checkbox" name={String(name)} defaultChecked={Boolean(checked)} className="h-4 w-4 accent-brand-600" />
+              {String(label)}
+            </label>
+          ))}
+        </div>
+        <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Cancel</button>
+          <button type="submit" disabled={saving} className={`${btnPrimary} disabled:opacity-50`}>{saving ? "Saving…" : food ? "Save changes" : "Create food"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function FoodsSection({
-  foods, sellers, selectedSellerId, setSelectedSellerId, search, setSearch,
+  foods, sellers, campuses, selectedCampus, setSelectedCampus, selectedSellerId, setSelectedSellerId, search, setSearch, onDelete, onSave,
 }: {
   foods: Food[]; sellers: Seller[]; selectedSellerId: string; setSelectedSellerId: (id: string) => void;
+  campuses: string[]; selectedCampus: string; setSelectedCampus: (campus: string) => void;
   search: string; setSearch: (v: string) => void;
+  onDelete: (food: Food) => void;
+  onSave: (data: Record<string, string | number | boolean>, foodId?: string) => Promise<boolean>;
 }) {
+  const pageSize = 15;
+  const [page, setPage] = useState(1);
+  const [editingFood, setEditingFood] = useState<Food | null | undefined>(undefined);
+  const pageCount = Math.max(1, Math.ceil(foods.length / pageSize));
+  const visibleFoods = foods.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, selectedCampus, selectedSellerId]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
   return (
     <TableFrame
       title="Seller food menus"
-      description="Food items are fetched from seller menus and can only be managed by their sellers."
+      description="Create or edit food items and manage the live campus menus."
       actions={
         <div className="flex flex-col gap-2 sm:flex-row">
           <SearchBox value={search} onChange={setSearch} placeholder="Search food" />
-          <select value={selectedSellerId} onChange={(e) => setSelectedSellerId(e.target.value)} aria-label="Filter foods by seller" className={selectClass}>
-            <option value="all">All sellers</option>
-            {sellers.map((s) => <option key={s.id} value={s.id}>{s.businessName}</option>)}
+          <select
+            value={selectedCampus}
+            onChange={(event) => setSelectedCampus(event.target.value)}
+            aria-label="Filter foods by campus"
+            className={selectClass}
+          >
+            <option value="all">All campuses</option>
+            {campuses.map((campus) => <option key={campus} value={campus}>{campus}</option>)}
           </select>
+          <select
+            value={selectedSellerId}
+            onChange={(event) => setSelectedSellerId(event.target.value)}
+            aria-label="Filter foods by seller"
+            className={selectClass}
+          >
+            <option value="all">All sellers</option>
+            {sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.businessName}</option>)}
+          </select>
+          <button
+            type="button"
+            onClick={() => setEditingFood(null)}
+            className={`${btnPrimary} px-3 py-2 text-xs`}
+          >
+            Add food
+          </button>
         </div>
       }
     >
       {foods.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[780px] text-left text-sm">
+          <table className="w-full min-w-[900px] text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="px-5 py-3.5">Item</th>
@@ -158,10 +365,11 @@ export function FoodsSection({
                 <th className="px-5 py-3.5">Category</th>
                 <th className="px-5 py-3.5">Price</th>
                 <th className="px-5 py-3.5">Availability</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {foods.map((food) => (
+              {visibleFoods.map((food) => (
                 <tr key={food.id} className="hover:bg-slate-50/70">
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
@@ -183,13 +391,46 @@ export function FoodsSection({
                   <td className="px-5 py-4">
                     <StatusBadge status={food.isAvailable === false || food.inStock === false ? "cancelled" : "approved"} />
                   </td>
+                  <td className="px-5 py-4 text-right">
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setEditingFood(food)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Edit</button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(food)}
+                        aria-label={`Delete ${food.name}`}
+                        className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <EmptyState title="No seller food items found" message="Foods added by sellers will appear here. Admins can view seller menus but cannot add or change food items." />
+        <EmptyState title="No food items found" message="Try a different campus or seller, or clear your search. New vendor menu items appear here." />
+      )}
+      {foods.length > 0 && (
+        <PaginationControls
+          page={page}
+          pageCount={pageCount}
+          itemCount={foods.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+        />
+      )}
+      {editingFood !== undefined && (
+        <FoodFormModal
+          food={editingFood}
+          sellers={sellers}
+          defaultSellerId={selectedSellerId}
+          onClose={() => setEditingFood(undefined)}
+          onSave={async (data) => {
+            if (await onSave(data, editingFood?.id)) setEditingFood(undefined);
+          }}
+        />
       )}
     </TableFrame>
   );
@@ -266,7 +507,7 @@ export function SellersSection({
                   <p>Phone: <span className="font-semibold text-slate-700">{s.phone}</span></p>
                   <p>Store: <span className="font-semibold text-slate-700">{s.isOpen ? "Open" : "Paused"} · {s.subscriptionPlan || "Monthly"}</span></p>
                   <p>Subscription until: <span className="font-semibold text-slate-700">{formatDate(s.subscriptionExpiry)}</span></p>
-                  <p>Delivery: <span className="font-semibold text-slate-700">{s.deliveryTime || "15-20 mins"} · {formatMoney(s.deliveryFee || 0)}</span></p>
+                  <p>Default fallback: <span className="font-semibold text-slate-700">{s.deliveryTime || "15-20 mins"} · {formatMoney(s.deliveryFee || 0)}</span></p>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   {!s.isApproved ? (
@@ -340,7 +581,7 @@ export function SellersSection({
                   ["Landmark", selectedSeller.landmark || "—"],
                   ["Operating hours", selectedSeller.operatingHours || "—"],
                   ["Delivery time", selectedSeller.deliveryTime || "15-20 mins"],
-                  ["Delivery fee", formatMoney(selectedSeller.deliveryFee || 0)],
+                  ["Default fallback fee", formatMoney(selectedSeller.deliveryFee || 0)],
                   ["Subscription", `${selectedSeller.subscriptionPlan || "Monthly"} · until ${formatDate(selectedSeller.subscriptionExpiry)}`],
                 ].map(([label, value]) => (
                   <div key={label}>
@@ -357,16 +598,85 @@ export function SellersSection({
   );
 }
 
+function UserFormModal({
+  onClose,
+  onSave,
+}: {
+  onClose: () => void;
+  onSave: (data: Record<string, string>) => Promise<boolean>;
+}) {
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <Modal title="Create user account" onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setSaving(true);
+          const form = new FormData(event.currentTarget);
+          const data = Object.fromEntries(
+            ["name", "email", "password", "phone", "campus", "role"].map((key) => [
+              key,
+              String(form.get(key) || "").trim(),
+            ])
+          );
+          try {
+            if (await onSave(data)) onClose();
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <p className="text-sm text-slate-500">Seller accounts should be created in the Sellers section so each account gets a linked campus business profile.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name"><input className={inputClass} name="name" required minLength={2} /></Field>
+          <Field label="Email"><input className={inputClass} name="email" type="email" required /></Field>
+          <Field label="Initial password"><input className={inputClass} name="password" type="password" minLength={6} required /></Field>
+          <Field label="Phone"><input className={inputClass} name="phone" type="tel" /></Field>
+          <Field label="Campus"><input className={inputClass} name="campus" /></Field>
+          <Field label="Role">
+            <select className={inputClass} name="role" defaultValue="customer">
+              {USER_ROLES.filter((role) => role !== "seller").map((role) => <option key={role} value={role}>{humanize(role)}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Cancel</button>
+          <button type="submit" disabled={saving} className={`${btnPrimary} disabled:opacity-50`}>{saving ? "Creating…" : "Create account"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function UsersSection({
-  users, campuses, selectedCampus, setSelectedCampus, search, setSearch,
+  users, campuses, selectedCampus, setSelectedCampus, search, setSearch, currentUserId, onDelete, onCreate, onRoleChange,
 }: {
   users: AdminUser[]; campuses: string[]; selectedCampus: string; setSelectedCampus: (campus: string) => void;
   search: string; setSearch: (v: string) => void;
+  currentUserId: string; onDelete: (user: AdminUser) => void;
+  onCreate: (data: Record<string, string>) => Promise<boolean>;
+  onRoleChange: (user: AdminUser, role: UserRole) => void;
 }) {
+  const pageSize = 20;
+  const [page, setPage] = useState(1);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const pageCount = Math.max(1, Math.ceil(users.length / pageSize));
+  const visibleUsers = users.slice((page - 1) * pageSize, page * pageSize);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, selectedCampus]);
+
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+
   return (
     <TableFrame
       title="Registered users"
-      description="View user accounts by campus. Account roles and user records are read-only here."
+      description="Create accounts, adjust non-seller roles, and manage registered users."
       actions={
         <div className="flex flex-col gap-2 sm:flex-row">
           <SearchBox value={search} onChange={setSearch} placeholder="Search name or email" />
@@ -374,12 +684,13 @@ export function UsersSection({
             <option value="all">All campuses</option>
             {campuses.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
+          <button type="button" onClick={() => setCreatingUser(true)} className={btnPrimary}>Create user</button>
         </div>
       }
     >
       {users.length ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
+          <table className="w-full min-w-[820px] text-left text-sm">
             <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="px-5 py-3.5">User</th>
@@ -387,16 +698,44 @@ export function UsersSection({
                 <th className="px-5 py-3.5">Campus</th>
                 <th className="px-5 py-3.5">Role</th>
                 <th className="px-5 py-3.5">Joined</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {users.map((u) => (
+              {visibleUsers.map((u) => (
                 <tr key={u.id} className="hover:bg-slate-50/70">
                   <td className="px-5 py-4"><p className="font-semibold text-slate-800">{u.name}</p><p className="mt-1 text-xs text-slate-400">{u.email}</p></td>
                   <td className="px-5 py-4 text-slate-500">{u.phone || "—"}</td>
                   <td className="px-5 py-4 text-slate-500">{u.campus || "Not assigned"}</td>
-                  <td className="px-5 py-4 text-slate-600">{humanize(u.role)}</td>
+                  <td className="px-5 py-4">
+                    <select
+                      value={u.role}
+                      disabled={u.id === currentUserId || u.role === "seller"}
+                      onChange={(event) => onRoleChange(u, event.target.value as UserRole)}
+                      aria-label={`Change role for ${u.name}`}
+                      title={u.role === "seller" ? "Manage seller roles from the Sellers section." : undefined}
+                      className={selectClass}
+                    >
+                      {USER_ROLES.filter((role) => role !== "seller" || role === u.role).map((role) => (
+                        <option key={role} value={role}>{humanize(role)}</option>
+                      ))}
+                    </select>
+                  </td>
                   <td className="px-5 py-4 text-slate-500">{formatDate(u.createdAt)}</td>
+                  <td className="px-5 py-4 text-right">
+                    {u.id === currentUserId ? (
+                      <span className="text-xs font-medium text-slate-400">Current account</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(u)}
+                        aria-label={`Delete ${u.name}`}
+                        className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -404,6 +743,21 @@ export function UsersSection({
         </div>
       ) : (
         <EmptyState title="No users found" message="Try another search or campus. Registered users will appear here." />
+      )}
+      {users.length > 0 && (
+        <PaginationControls
+          page={page}
+          pageCount={pageCount}
+          itemCount={users.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+        />
+      )}
+      {creatingUser && (
+        <UserFormModal
+          onClose={() => setCreatingUser(false)}
+          onSave={onCreate}
+        />
       )}
     </TableFrame>
   );
@@ -519,5 +873,130 @@ export function SettingsSection({
         <p className="mt-1 leading-6">This website uses the configured backend API. Catalog and seller changes update the same records fetched by the mobile app.</p>
       </div>
     </div>
+  );
+}
+
+export function DeliveryRegionsSection({
+  regions,
+  sellers,
+  onSave,
+  onToggleActive,
+  onDelete,
+}: {
+  regions: DeliveryRegion[];
+  sellers: Seller[];
+  onSave: (data: {
+    sellerId: string;
+    name: string;
+    description?: string;
+    deliveryFee: number;
+    isActive: boolean;
+  }, id?: string) => Promise<boolean>;
+  onToggleActive: (region: DeliveryRegion) => void;
+  onDelete: (region: DeliveryRegion) => void;
+}) {
+  const [editing, setEditing] = useState<DeliveryRegion | null | undefined>(undefined);
+  const [sellerId, setSellerId] = useState("");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [fee, setFee] = useState("15");
+  const [isActive, setIsActive] = useState(true);
+
+  const openForm = (region: DeliveryRegion | null) => {
+    setEditing(region);
+    setSellerId(region?.sellerId || sellers[0]?.id || "");
+    setName(region?.name || "");
+    setDescription(region?.description || "");
+    setFee(String(region?.deliveryFee ?? 15));
+    setIsActive(region?.isActive ?? true);
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const saved = await onSave({
+      sellerId,
+      name: name.trim(),
+      description: description.trim() || undefined,
+      deliveryFee: Number(fee),
+      isActive,
+    }, editing?.id);
+    if (saved) setEditing(undefined);
+  };
+
+  return (
+    <>
+      <TableFrame
+        title="Seller delivery places"
+        description="Set named delivery destinations and the fee customers pay for each seller."
+        actions={<button type="button" onClick={() => openForm(null)} disabled={!sellers.length} className={btnPrimary}>Add delivery place</button>}
+      >
+        {regions.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-400">
+                <tr>
+                  <th className="px-5 py-3.5">Place</th>
+                  <th className="px-5 py-3.5">Seller</th>
+                  <th className="px-5 py-3.5">Delivery fee</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {regions.map((region) => (
+                  <tr key={region.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-4">
+                      <p className="font-semibold text-slate-800">{region.name}</p>
+                      {region.description && <p className="mt-1 text-xs text-slate-500">{region.description}</p>}
+                    </td>
+                    <td className="px-5 py-4 text-slate-600">{region.seller?.businessName || sellers.find((seller) => seller.id === region.sellerId)?.businessName || "Seller"}</td>
+                    <td className="px-5 py-4 font-semibold text-slate-800">{formatMoney(region.deliveryFee)}</td>
+                    <td className="px-5 py-4"><StatusBadge status={region.isActive ? "approved" : "cancelled"} /></td>
+                    <td className="px-5 py-4">
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => openForm(region)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Edit</button>
+                        <button type="button" onClick={() => onToggleActive(region)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">{region.isActive ? "Disable" : "Enable"}</button>
+                        <button type="button" onClick={() => onDelete(region)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50">Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState title="No delivery places yet" message="Add a place for a seller to make it available in the customer checkout dropdown." />
+        )}
+      </TableFrame>
+
+      {editing !== undefined && (
+        <Modal title={editing ? "Edit delivery place" : "Add delivery place"} onClose={() => setEditing(undefined)}>
+          <form onSubmit={(event) => void submit(event)} className="space-y-4">
+            <Field label="Seller">
+              <select className={inputClass} value={sellerId} onChange={(event) => setSellerId(event.target.value)} disabled={Boolean(editing)} required>
+                {sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.businessName} — {seller.campus}</option>)}
+              </select>
+            </Field>
+            <Field label="Delivery place">
+              <input className={inputClass} value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Maraki Campus, Main Gate" minLength={2} maxLength={100} required />
+            </Field>
+            <Field label="Directions or specific landmark (optional)">
+              <input className={inputClass} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Near the library entrance" maxLength={250} />
+            </Field>
+            <Field label="Delivery fee (ETB)">
+              <input className={inputClass} type="number" value={fee} onChange={(event) => setFee(event.target.value)} min="0" step="0.01" required />
+            </Field>
+            <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+              <input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />
+              Available at customer checkout
+            </label>
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setEditing(undefined)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Cancel</button>
+              <button type="submit" className={btnPrimary}>{editing ? "Save changes" : "Create place"}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }

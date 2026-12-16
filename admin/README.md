@@ -15,8 +15,10 @@ For production, set `NEXT_PUBLIC_API_URL` to the same deployed API base used by 
 
 - Login uses `POST /auth/login`; the website verifies the returned account is an `admin`.
 - The token is sent as `Authorization: Bearer <token>` on authenticated API calls. The backend remains responsible for authorization.
-- Data is read from `/orders/stats`, `/orders/all`, `/foods`, `/categories`, `/auth/users`, and `/sellers/all`.
-- Mutations use the existing order, food, category-create, user, and seller endpoints. Unsupported category edit/delete and admin rider assignment are intentionally not exposed.
+- Data is read from `/orders/stats`, `/orders/all`, `/foods/all`, `/categories`, `/auth/users`, `/sellers/all`, and `/delivery-regions/all`.
+- The **Delivery Regions** sidebar section lets admins create, edit, enable, disable, and remove seller-specific checkout places and delivery fees. Sellers manage their own places in the mobile **Store Account** page; the API rejects cross-seller changes.
+- Checkout reads active places from `GET /delivery-regions?sellerId=...`, then submits the selected `deliveryRegionId`. The order API validates that it belongs to the food's seller and calculates the fee server-side.
+- Mutations use the existing order, food, category-create, user, seller, and delivery-region endpoints. Unsupported category edit/delete and admin rider assignment are intentionally not exposed.
 - The backend currently configures `cors({ origin: "*" })`, so `http://localhost:3000` requests are allowed. If CORS is restricted later, include the deployed admin website origin and `http://localhost:3000` in the backend allowlist. No cookie credentials are used.
 - Admin guards already protect the order stats/all routes, user management routes, seller management routes, and category creation. Food routes allow admin and seller roles; seller ownership is checked by the backend.
 
@@ -25,6 +27,6 @@ For production, set `NEXT_PUBLIC_API_URL` to the same deployed API base used by 
 1. Start the backend and mobile app against the same API/database, then start this web app.
 2. Sign in here with an admin account and create or update a food item, or approve a seller.
 3. Refresh the mobile app home screen or navigate back to it. `HomeScreen` fetches public foods and sellers on focus and pull-to-refresh, so the shared API data should appear there without a mobile rebuild.
-4. Create an order in the mobile app, then refresh the web dashboard. It reloads on browser focus, every 30 seconds, and via the Refresh button. Change its status and verify the mobile order view after its normal refresh.
+4. Create an order in the mobile app. The authenticated Socket.IO notification refreshes the dashboard immediately; browser focus, a 15-second polling interval, and the Refresh button are fallbacks. Seller status updates are persisted through the API and reflected in the dashboard.
 
-There is no dashboard-to-mobile push channel in the current app. Changes are persisted via REST and become visible when the mobile app fetches the catalog/orders again.
+Public `/foods` returns only available items from approved, open, subscribed sellers. `/foods/all` is admin-only and `/foods/mine` is seller-only. Seller order access is scoped to the logged-in seller profile. The mobile app uses the same API base; set `EXPO_PUBLIC_API_URL` for a physical device or deployed build as described in the workspace [run guide](../README.md).

@@ -54,6 +54,15 @@ export interface SellerProfile {
   updatedAt?: string;
 }
 
+export interface DeliveryRegion {
+  id: string;
+  sellerId: string;
+  name: string;
+  description?: string | null;
+  deliveryFee: number;
+  isActive: boolean;
+}
+
 // ─── User ───
 export interface User {
   id: string;

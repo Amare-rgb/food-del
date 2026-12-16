@@ -68,7 +68,7 @@ export function SellerModal({
             </select>
           </Field>
           <Field label="Payout phone"><input className={inputClass} name="payoutPhone" type="tel" placeholder="Optional; defaults to business phone" /></Field>
-          <Field label="Delivery fee (ETB)"><input className={inputClass} name="deliveryFee" type="number" min="0" defaultValue="15" /></Field>
+          <Field label="Default fallback delivery fee (ETB)"><input className={inputClass} name="deliveryFee" type="number" min="0" defaultValue="15" /></Field>
           <Field label="Subscription duration (days)"><input className={inputClass} name="subscriptionDays" type="number" min="1" defaultValue="30" /></Field>
           <Field label="Estimated delivery time"><input className={inputClass} name="deliveryTime" defaultValue="15-20 mins" /></Field>
           <Field label="Landmark"><input className={inputClass} name="landmark" /></Field>

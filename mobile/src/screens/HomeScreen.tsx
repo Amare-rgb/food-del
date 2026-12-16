@@ -92,14 +92,14 @@ const HomeScreen = ({ navigation }: any) => {
 
   useFocusEffect(
     useCallback(() => {
-      refreshCatalog();
+      refreshCatalog(null);
       if (token) refreshUser?.();
     }, [token, refreshCatalog])
   );
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    await refreshCatalog();
+    await refreshCatalog(null);
     if (token) await refreshUser?.();
     setIsRefreshing(false);
   };

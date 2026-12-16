@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -16,9 +16,11 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../context/AppContext';
 import { authService } from '../services/auth.service';
-import { UOG_CAMPUSES, UOG_THEME } from '../data/campusData';
+import { UOG_THEME } from '../data/campusData';
 import { formatPrice } from '../utils/format';
 import { COLORS, SIZES, FONTS } from '../utils/theme';
+import { sellerService } from '../services/seller.service';
+import type { DeliveryRegion } from '../types/types';
 
 type PaymentMethod = 'chapa' | 'cash';
 
@@ -42,12 +44,6 @@ const PAYMENT_METHODS: {
   },
 ];
 
-const CAMPUS_OPTIONS = [
-  ...UOG_CAMPUSES.map((c) => ({ id: String(c.id), label: c.label })),
-  { id: 'GC', label: 'GC Campus' },
-];
-
-const DEFAULT_DELIVERY_FEE = 15;
 const DEFAULT_LAT = 12.603;
 const DEFAULT_LNG = 37.4521;
 
@@ -64,7 +60,7 @@ const normalizeEthPhone = (raw: string): string | null => {
   return null;
 };
 
-const CheckoutScreen = ({ route, navigation }: any) => {
+const CheckoutScreen = ({ navigation }: any) => {
   const {
     placeOrder,
     cart,
@@ -72,7 +68,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
     user,
     token,
     campus,
-    setCampus,
     dormBlock,
     dormRoom,
     products,
@@ -85,8 +80,12 @@ const CheckoutScreen = ({ route, navigation }: any) => {
   const cartSeller = firstProduct
     ? sellers.find((s) => s.id === firstProduct.sellerId)
     : undefined;
-  const { delivery = Number(cartSeller?.deliveryFee ?? DEFAULT_DELIVERY_FEE) } =
-    route.params || {};
+  const [deliveryRegions, setDeliveryRegions] = useState<DeliveryRegion[]>([]);
+  const [deliveryRegionsLoading, setDeliveryRegionsLoading] = useState(false);
+  const [deliveryRegionsError, setDeliveryRegionsError] = useState<string | null>(null);
+  const [selectedRegionId, setSelectedRegionId] = useState('');
+  const [regionDropdownOpen, setRegionDropdownOpen] = useState(false);
+  const selectedRegion = deliveryRegions.find((region) => region.id === selectedRegionId);
 
   const initialBlock = [dormBlock, dormRoom ? `Room ${dormRoom}` : '']
     .filter(Boolean)
@@ -95,10 +94,6 @@ const CheckoutScreen = ({ route, navigation }: any) => {
   const [fullName, setFullName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
   const [telegram, setTelegram] = useState('');
-  const [selectedCampus, setSelectedCampus] = useState<string>(
-    String(campus || user?.campus || 'Tewodros')
-  );
-  const [campusDropdownOpen, setCampusDropdownOpen] = useState(false);
   const [block, setBlock] = useState(initialBlock);
   const [otherPlace, setOtherPlace] = useState('');
   const [notes, setNotes] = useState('');
@@ -106,24 +101,67 @@ const CheckoutScreen = ({ route, navigation }: any) => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const computedDelivery = cart.length > 0 ? delivery : 0;
+  const computedDelivery = cart.length > 0 ? Number(selectedRegion?.deliveryFee ?? 0) : 0;
   const computedTotal = cartTotal + computedDelivery;
+
+  useEffect(() => {
+    let active = true;
+    if (!cartSeller?.id) {
+      setDeliveryRegions([]);
+      setSelectedRegionId('');
+      setDeliveryRegionsError(null);
+      return () => { active = false; };
+    }
+
+    setDeliveryRegionsLoading(true);
+    setDeliveryRegions([]);
+    setSelectedRegionId('');
+    setDeliveryRegionsError(null);
+    sellerService
+      .getDeliveryRegions(cartSeller.id)
+      .then(({ data }) => {
+        if (!active) return;
+        setDeliveryRegions(data);
+        setSelectedRegionId((current) =>
+          data.some((region) => region.id === current)
+            ? current
+            : data[0]?.id || ''
+        );
+      })
+      .catch((error: any) => {
+        if (active) {
+          setDeliveryRegions([]);
+          setSelectedRegionId('');
+          setDeliveryRegionsError(
+            error?.response?.data?.message || error?.message || 'Could not load delivery places.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setDeliveryRegionsLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [cartSeller?.id]);
 
   const formattedDropoff = useMemo(
     () =>
       [
-        selectedCampus ? `${selectedCampus} Campus` : '',
+        selectedRegion?.name || '',
         block.trim(),
         otherPlace.trim(),
       ]
         .filter(Boolean)
         .join(' • '),
-    [selectedCampus, block, otherPlace]
+    [selectedRegion?.name, block, otherPlace]
   );
 
   const handlePlaceOrder = async () => {
     setErrorMsg(null);
 
+    if (deliveryRegionsLoading) {
+      return Alert.alert('Loading Delivery Places', 'Please wait while we load this seller’s delivery places.');
+    }
     if (!user || !token) {
       return Alert.alert('Sign In Needed', 'Please sign in first to send your order.', [
         { text: 'Cancel', style: 'cancel' },
@@ -147,15 +185,12 @@ const CheckoutScreen = ({ route, navigation }: any) => {
       setErrorMsg(msg);
       return Alert.alert('Phone Required', msg);
     }
-    if (!selectedCampus.trim()) {
-      const msg = 'Please select your campus.';
+    if (!selectedRegion) {
+      const msg = deliveryRegions.length
+        ? 'Please select a delivery place.'
+        : 'This seller has no delivery places available yet.';
       setErrorMsg(msg);
-      return Alert.alert('Campus Required', msg);
-    }
-    if (!block.trim() && !otherPlace.trim()) {
-      const msg = 'Please write your Block or delivery place.';
-      setErrorMsg(msg);
-      return Alert.alert('Location Required', msg);
+      return Alert.alert('Delivery Place Required', msg);
     }
 
     const cleanTelegram = telegram.trim().replace(/^@+/, '');
@@ -170,15 +205,11 @@ const CheckoutScreen = ({ route, navigation }: any) => {
 
     setLoading(true);
     try {
-      if (selectedCampus !== campus) {
-        setCampus(selectedCampus).catch(() => {});
-      }
-
       authService
         .updateProfile({
           name: fullName.trim(),
           phone: normalizedPhone,
-          campus: selectedCampus,
+          campus: cartSeller?.campus || String(campus || user?.campus || ''),
           ...(block.trim() ? { dormBlock: block.trim() } : {}),
         })
         .catch(() => {});
@@ -187,15 +218,15 @@ const CheckoutScreen = ({ route, navigation }: any) => {
         paymentMethod: payment,
         deliveryAddress: {
           street: [block.trim(), otherPlace.trim()].filter(Boolean).join(' • '),
-          city: `${selectedCampus} Campus, Gondar`,
+          city: `${cartSeller?.campus || campus || user?.campus || ''} Campus, Gondar`,
           phone: normalizedPhone,
           address: formattedDropoff,
         },
         deliveryLat: DEFAULT_LAT,
         deliveryLng: DEFAULT_LNG,
         deliveryAddr: formattedDropoff,
-        deliveryCampus: selectedCampus,
-        deliveryFee: computedDelivery,
+        deliveryCampus: selectedRegion.name,
+        deliveryRegionId: selectedRegion.id,
         notes: formattedNotes || undefined,
       });
 
@@ -335,55 +366,61 @@ const CheckoutScreen = ({ route, navigation }: any) => {
             </View>
           </View>
 
-          {/* ─── 2. Campus & Spot ─── */}
+          {/* ─── 2. Delivery Place ─── */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Where on Campus?</Text>
+            <Text style={styles.cardTitle}>Delivery Place</Text>
+            <Text style={styles.helperText}>
+              {cartSeller?.businessName
+                ? `Places served by ${cartSeller.businessName}`
+                : 'Choose a place served by this seller'}
+            </Text>
 
-            <Text style={styles.label}>Campus *</Text>
+            <Text style={styles.label}>Delivery region or specific place *</Text>
             <TouchableOpacity
               style={styles.dropdownBtn}
-              onPress={() => setCampusDropdownOpen((prev) => !prev)}
-              disabled={loading}
+              onPress={() => setRegionDropdownOpen((prev) => !prev)}
+              disabled={loading || deliveryRegionsLoading || deliveryRegions.length === 0}
               activeOpacity={0.85}
             >
-              <Ionicons name="school-outline" size={18} color={UOG_THEME.green} />
+              <Ionicons name="location-outline" size={18} color={UOG_THEME.green} />
               <Text style={styles.dropdownText}>
-                {CAMPUS_OPTIONS.find((c) => c.id === selectedCampus)?.label ||
-                  `${selectedCampus} Campus`}
+                {deliveryRegionsLoading
+                  ? 'Loading delivery places…'
+                  : selectedRegion
+                    ? `${selectedRegion.name} · ${formatPrice(selectedRegion.deliveryFee)}`
+                    : 'No delivery places available'}
               </Text>
               <Ionicons
-                name={campusDropdownOpen ? 'chevron-up' : 'chevron-down'}
+                name={regionDropdownOpen ? 'chevron-up' : 'chevron-down'}
                 size={18}
                 color={UOG_THEME.textMuted}
               />
             </TouchableOpacity>
 
-            {campusDropdownOpen ? (
+            {regionDropdownOpen ? (
               <View style={styles.dropdownMenu}>
-                {CAMPUS_OPTIONS.map((c, idx) => {
-                  const active = selectedCampus === c.id;
+                {deliveryRegions.map((region, idx) => {
+                  const active = selectedRegionId === region.id;
                   return (
                     <TouchableOpacity
-                      key={c.id}
+                      key={region.id}
                       style={[
                         styles.dropdownItem,
                         idx > 0 && styles.dropdownItemBorder,
                         active && styles.dropdownItemActive,
                       ]}
                       onPress={() => {
-                        setSelectedCampus(c.id);
-                        setCampusDropdownOpen(false);
+                        setSelectedRegionId(region.id);
+                        setRegionDropdownOpen(false);
                       }}
                       activeOpacity={0.85}
                     >
-                      <Text
-                        style={[
-                          styles.dropdownItemText,
-                          active && styles.dropdownItemTextActive,
-                        ]}
-                      >
-                        {c.label}
-                      </Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.dropdownItemText, active && styles.dropdownItemTextActive]}>
+                          {region.name} · {formatPrice(region.deliveryFee)}
+                        </Text>
+                        {region.description ? <Text style={styles.helperText}>{region.description}</Text> : null}
+                      </View>
                       {active ? (
                         <Ionicons
                           name="checkmark"
@@ -395,6 +432,10 @@ const CheckoutScreen = ({ route, navigation }: any) => {
                   );
                 })}
               </View>
+            ) : null}
+            {deliveryRegionsError ? <Text style={[styles.helperText, { color: '#B91C1C' }]}>{deliveryRegionsError}</Text> : null}
+            {!deliveryRegionsLoading && !deliveryRegions.length && !deliveryRegionsError ? (
+              <Text style={styles.helperText}>Ask the seller or admin to add delivery places before ordering.</Text>
             ) : null}
 
             <Text style={styles.label}>Block / Dorm Room</Text>
@@ -426,7 +467,7 @@ const CheckoutScreen = ({ route, navigation }: any) => {
             <View style={styles.previewBox}>
               <Ionicons name="navigate-circle" size={18} color={UOG_THEME.green} />
               <Text style={styles.previewText} numberOfLines={2}>
-                Deliver to: {formattedDropoff || `${selectedCampus} Campus`}
+                Deliver to: {formattedDropoff || 'Select a delivery place'}
               </Text>
             </View>
           </View>
@@ -513,7 +554,7 @@ const CheckoutScreen = ({ route, navigation }: any) => {
                 <Text style={styles.summaryVal}>{formatPrice(cartTotal)}</Text>
               </View>
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Campus Delivery</Text>
+                <Text style={styles.summaryLabel}>Delivery fee</Text>
                 <Text style={styles.summaryVal}>{formatPrice(computedDelivery)}</Text>
               </View>
               <View style={[styles.summaryRow, { marginTop: 4 }]}>

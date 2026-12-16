@@ -1,6 +1,15 @@
 const { prisma } = require("../lib/prisma");
 const cloudinary = require("cloudinary").v2;
 
+const isPublicImageUrl = (value) => {
+  if (!value) return true;
+  try {
+    return new URL(String(value)).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 const resolveCategoryId = async (categoryId, categoryName) => {
   if (categoryId) return categoryId;
   const cleanName = String(categoryName || "Lunch").trim();
@@ -38,17 +47,63 @@ const formatFood = (f) => ({
 // ─────────────────────────────────────────────────────────────
 // GET /api/foods
 // ─────────────────────────────────────────────────────────────
-exports.getFoods = async (req, res) => {
-  try {
-    const foods = await prisma.menuItem.findMany({
-      include: { category: true, seller: true },
-      orderBy: { createdAt: "desc" },
-    });
+const listFoods = async (where) => {
+  const foods = await prisma.menuItem.findMany({
+    where,
+    include: { category: true, seller: true },
+    orderBy: { createdAt: "desc" },
+  });
+  return foods.map(formatFood);
+};
 
-    return res.status(200).json(foods.map(formatFood));
+exports.getFoods = async (_req, res) => {
+  try {
+    const foods = await listFoods({
+      isAvailable: true,
+      sellerId: { not: null },
+      seller: {
+        is: {
+          isApproved: true,
+          isOpen: true,
+          subscriptionExpiry: { gt: new Date() },
+        },
+      },
+    });
+    res.set("Cache-Control", "no-store");
+    return res.status(200).json(foods);
   } catch (error) {
     console.error("❌ getFoods error:", error);
     return res.status(500).json({ error: "Failed to fetch foods" });
+  }
+};
+
+exports.getAllFoods = async (_req, res) => {
+  try {
+    const foods = await listFoods({});
+    res.set("Cache-Control", "no-store");
+    return res.status(200).json(foods);
+  } catch (error) {
+    console.error("❌ getAllFoods error:", error);
+    return res.status(500).json({ error: "Failed to fetch foods" });
+  }
+};
+
+exports.getMyFoods = async (req, res) => {
+  try {
+    const seller = await prisma.sellerProfile.findUnique({
+      where: { userId: req.user.id },
+      select: { id: true },
+    });
+    if (!seller) {
+      return res.status(404).json({ error: "Seller profile not found" });
+    }
+
+    const foods = await listFoods({ sellerId: seller.id });
+    res.set("Cache-Control", "no-store");
+    return res.status(200).json(foods);
+  } catch (error) {
+    console.error("❌ getMyFoods error:", error);
+    return res.status(500).json({ error: "Failed to fetch seller foods" });
   }
 };
 
@@ -64,6 +119,10 @@ exports.createFood = async (req, res) => {
 
     const finalImageUrl = req.file ? req.file.path : imageUrl;
     const finalPublicId = req.file ? req.file.filename : imagePublicId;
+
+    if (!isPublicImageUrl(finalImageUrl)) {
+      return res.status(400).json({ error: "Food images must use a public HTTPS URL." });
+    }
 
     if (!name || price === undefined) {
       return res.status(400).json({
@@ -127,6 +186,10 @@ exports.updateFood = async (req, res) => {
     const existing = await prisma.menuItem.findUnique({ where: { id } });
     if (!existing) {
       return res.status(404).json({ error: "Food not found" });
+    }
+
+    if (!req.file && imageUrl !== undefined && !isPublicImageUrl(imageUrl)) {
+      return res.status(400).json({ error: "Food images must use a public HTTPS URL." });
     }
 
     if (req.user?.role === "seller") {
@@ -204,6 +267,10 @@ exports.uploadFoodImage = async (req, res) => {
       return res.status(400).json({ error: "No image file uploaded" });
     }
 
+    if (!isPublicImageUrl(req.file.path)) {
+      return res.status(502).json({ error: "Image storage did not return a public HTTPS URL." });
+    }
+
     return res.status(200).json({
       message: "Uploaded to Cloudinary",
       imageUrl: req.file.path,
@@ -238,6 +305,12 @@ exports.deleteFood = async (req, res) => {
       }
     }
 
+    await prisma.$transaction(async (tx) => {
+      // Orders retain their item/name/price snapshots in Order.items.
+      await tx.orderItem.deleteMany({ where: { menuItemId: id } });
+      await tx.menuItem.delete({ where: { id } });
+    });
+
     if (existing.imagePublicId) {
       try {
         await cloudinary.uploader.destroy(existing.imagePublicId);
@@ -245,8 +318,6 @@ exports.deleteFood = async (req, res) => {
         console.warn("⚠️ Cloudinary delete failed:", clErr.message);
       }
     }
-
-    await prisma.menuItem.delete({ where: { id } });
 
     return res.status(200).json({ message: "Food deleted", id });
   } catch (error) {

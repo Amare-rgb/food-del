@@ -165,6 +165,13 @@ exports.createSeller = async (req, res) => {
           isApproved: d.isApproved ?? true,
           subscriptionPlan: days >= 90 ? "Quarterly" : "Monthly",
           subscriptionExpiry: expiry,
+          deliveryRegions: {
+            create: {
+              name: d.campus.trim(),
+              description: "Default delivery location",
+              deliveryFee: d.deliveryFee ?? 15,
+            },
+          },
         },
         include: {
           user: { select: { id: true, name: true, email: true } },

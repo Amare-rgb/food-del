@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { AdminUser, OrderStats, OrderStatus, UserRole } from "@/lib/types";
 
-export type Section = "Overview" | "Orders" | "Foods" | "Sellers" | "Users" | "Settings";
+export type Section = "Overview" | "Orders" | "Foods" | "Sellers" | "Delivery Regions" | "Users" | "Settings";
 export type LoginResponse = { token: string; user: AdminUser };
 export type UserResponse = { user: AdminUser };
 
@@ -12,6 +12,7 @@ export const NAV_ITEMS: Array<{ label: Section }> = [
   { label: "Orders" },
   { label: "Foods" },
   { label: "Sellers" },
+  { label: "Delivery Regions" },
   { label: "Users" },
   { label: "Settings" },
 ];

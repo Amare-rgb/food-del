@@ -12,7 +12,8 @@ import { UOG_THEME } from '../data/campusData';
 
 interface Props {
   label?: string;
-  onComplete: () => void;
+  onComplete: () => void | Promise<void>;
+  disabled?: boolean;
 }
 
 const THUMB_SIZE = 46;
@@ -21,31 +22,47 @@ const PADDING = 4;
 const SlideToCompleteButton: React.FC<Props> = ({
   label = 'Slide to Complete Delivery',
   onComplete,
+  disabled = false,
 }) => {
   const [trackWidth, setTrackWidth] = useState(260);
+  const completingRef = useRef(false);
+  const disabledRef = useRef(disabled);
+  const onCompleteRef = useRef(onComplete);
+  disabledRef.current = disabled;
+  onCompleteRef.current = onComplete;
   const maxSlide = Math.max(40, trackWidth - THUMB_SIZE - PADDING * 2);
   const translateX = useRef(new Animated.Value(0)).current;
   const maxSlideRef = useRef(maxSlide);
   maxSlideRef.current = maxSlide;
 
+  const complete = async () => {
+    if (disabledRef.current || completingRef.current) return;
+    completingRef.current = true;
+    try {
+      await onCompleteRef.current();
+    } finally {
+      completingRef.current = false;
+      translateX.setValue(0);
+    }
+  };
+
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponder: () => !disabledRef.current,
+      onMoveShouldSetPanResponder: () => !disabledRef.current,
       onPanResponderMove: (_evt, gesture) => {
+        if (disabledRef.current || completingRef.current) return;
         const clamped = Math.max(0, Math.min(gesture.dx, maxSlideRef.current));
         translateX.setValue(clamped);
       },
       onPanResponderRelease: (_evt, gesture) => {
+        if (disabledRef.current || completingRef.current) return;
         if (gesture.dx >= maxSlideRef.current * 0.7) {
           Animated.timing(translateX, {
             toValue: maxSlideRef.current,
             duration: 120,
             useNativeDriver: false,
-          }).start(() => {
-            onComplete();
-            translateX.setValue(0);
-          });
+          }).start(() => void complete());
         } else {
           Animated.spring(translateX, {
             toValue: 0,
@@ -58,7 +75,7 @@ const SlideToCompleteButton: React.FC<Props> = ({
 
   return (
     <View
-      style={styles.track}
+      style={[styles.track, disabled && styles.disabled]}
       onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
     >
       <Text style={styles.label} numberOfLines={1}>
@@ -74,10 +91,11 @@ const SlideToCompleteButton: React.FC<Props> = ({
 
       <TouchableOpacity
         style={styles.quickTapTarget}
-        onPress={onComplete}
+        onPress={() => void complete()}
+        disabled={disabled}
         accessibilityLabel={label}
       >
-        <Ionicons name="checkmark-circle" size={22} color={UOG_THEME.green} />
+        <Ionicons name="checkmark-circle" size={22} color={disabled ? '#9CA3AF' : UOG_THEME.green} />
       </TouchableOpacity>
     </View>
   );
@@ -124,6 +142,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  disabled: { opacity: 0.6 },
 });
 
 export default SlideToCompleteButton;

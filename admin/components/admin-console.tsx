@@ -3,7 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { API_URL, apiRequest, unwrapList, unwrapObject } from "@/lib/api";
-import type { AdminUser, Food, Order, OrderStats, Seller } from "@/lib/types";
+import type { AdminUser, DeliveryRegion, Food, Order, OrderStats, OrderStatus, Seller, UserRole } from "@/lib/types";
 import {
   ErrorBanner,
   LoginResponse,
@@ -13,7 +13,7 @@ import {
   emptyStats,
   errorText,
 } from "./admin-ui";
-import { FoodsSection, OrdersSection, Overview, SellersSection, SettingsSection, UsersSection } from "./admin-sections";
+import { DeliveryRegionsSection, FoodsSection, OrdersSection, Overview, SellersSection, SettingsSection, UsersSection } from "./admin-sections";
 import { type AdminNotification } from "./admin-notifications";
 import AdminLogin from "./admin-login";
 import AdminSidebar from "./admin-sidebar";
@@ -31,6 +31,7 @@ export default function AdminConsole() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [foods, setFoods] = useState<Food[]>([]);
   const [sellers, setSellers] = useState<Seller[]>([]);
+  const [deliveryRegions, setDeliveryRegions] = useState<DeliveryRegion[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [liveConnected, setLiveConnected] = useState(false);
@@ -42,18 +43,20 @@ export default function AdminConsole() {
   const [search, setSearch] = useState("");
   const [sellerFilter, setSellerFilter] = useState("all");
   const [foodSellerFilter, setFoodSellerFilter] = useState("all");
+  const [foodCampusFilter, setFoodCampusFilter] = useState("all");
   const [userCampusFilter, setUserCampusFilter] = useState("all");
   const [modal, setModal] = useState<ModalKind>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const previousOrderStatuses = useRef<Map<string, string> | null>(null);
 
   const refreshData = useCallback(async (authToken: string) => {
-    const [statsRes, ordersRes, foodsRes, usersRes, sellersRes] = await Promise.all([
+    const [statsRes, ordersRes, foodsRes, usersRes, sellersRes, regionsRes] = await Promise.all([
       apiRequest<{ data: OrderStats }>("/orders/stats", authToken),
       apiRequest<unknown>("/orders/all", authToken),
-      apiRequest<unknown>("/foods", authToken),
+      apiRequest<unknown>("/foods/all", authToken),
       apiRequest<unknown>("/auth/users", authToken),
       apiRequest<unknown>("/sellers/all", authToken),
+      apiRequest<unknown>("/delivery-regions/all", authToken),
     ]);
     setStats(unwrapObject<OrderStats>(statsRes, "order stats"));
     const nextOrders = unwrapList<Order>(ordersRes, "orders");
@@ -64,6 +67,7 @@ export default function AdminConsole() {
     setFoods(unwrapList<Food>(foodsRes, "foods").filter((food) => Boolean(food.sellerId)));
     setUsers(unwrapList<AdminUser>(usersRes, "users"));
     setSellers(unwrapList<Seller>(sellersRes, "sellers"));
+    setDeliveryRegions(unwrapList<DeliveryRegion>(regionsRes, "delivery regions"));
   }, []);
 
   const clearSession = useCallback(() => {
@@ -120,6 +124,7 @@ export default function AdminConsole() {
         read: false,
       };
       setNotifications((current) => mergeNotifications(current, [notification]));
+      void refreshData(token).catch((err: unknown) => setError(errorText(err)));
     };
     socket.on("connect", () => {
       setLiveConnected(true);
@@ -206,10 +211,22 @@ export default function AdminConsole() {
   const visibleFoods = useMemo(
     () => foods.filter((food) => {
       const matchesSeller = foodSellerFilter === "all" || food.sellerId === foodSellerFilter;
+      const selectedCampus = sellers.find((seller) => seller.id === food.sellerId)?.campus;
+      const matchesCampus = foodCampusFilter === "all" || selectedCampus === foodCampusFilter;
       const matchesSearch = `${food.name} ${food.category || ""} ${food.sellerName || ""}`.toLowerCase().includes(q);
-      return matchesSeller && matchesSearch;
+      return matchesSeller && matchesCampus && matchesSearch;
     }),
-    [foodSellerFilter, foods, q]
+    [foodCampusFilter, foodSellerFilter, foods, q, sellers]
+  );
+  const foodCampuses = useMemo(
+    () => [...new Set(sellers.map((seller) => seller.campus.trim()).filter(Boolean))].sort(),
+    [sellers]
+  );
+  const foodSellers = useMemo(
+    () => foodCampusFilter === "all"
+      ? sellers
+      : sellers.filter((seller) => seller.campus === foodCampusFilter),
+    [foodCampusFilter, sellers]
   );
   const visibleUsers = useMemo(
     () => users.filter((user) => {
@@ -303,6 +320,13 @@ export default function AdminConsole() {
               orders={visibleOrders}
               search={search}
               setSearch={setSearch}
+              busy={busy}
+              onStatusChange={(id, status: OrderStatus) =>
+                runAction(
+                  () => apiRequest(`/orders/${id}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) }),
+                  `Order status changed to ${status.replaceAll("_", " ")}.`
+                )
+              }
               onDelete={(id) => {
                 if (window.confirm("Permanently delete this order?")) {
                   void runAction(() => apiRequest(`/orders/${id}`, token, { method: "DELETE" }), "Order deleted.");
@@ -314,11 +338,33 @@ export default function AdminConsole() {
           {section === "Foods" && (
             <FoodsSection
               foods={visibleFoods}
-              sellers={sellers}
+              sellers={foodSellers}
+              campuses={foodCampuses}
+              selectedCampus={foodCampusFilter}
+              setSelectedCampus={(campus) => {
+                setFoodCampusFilter(campus);
+                setFoodSellerFilter("all");
+              }}
               selectedSellerId={foodSellerFilter}
               setSelectedSellerId={setFoodSellerFilter}
               search={search}
               setSearch={setSearch}
+              onSave={(data, foodId) =>
+                runAction(
+                  () => apiRequest(foodId ? `/foods/${foodId}` : "/foods", token, {
+                    method: foodId ? "PUT" : "POST",
+                    body: JSON.stringify(data),
+                  }),
+                  foodId ? "Food item updated." : "Food item created."
+                )
+              }
+              onDelete={(food) => {
+                if (!window.confirm(`Permanently delete "${food.name}" from ${food.sellerName || "this seller"}'s menu?`)) return;
+                void runAction(
+                  () => apiRequest(`/foods/${food.id}`, token, { method: "DELETE" }),
+                  `${food.name} was deleted.`
+                );
+              }}
             />
           )}
 
@@ -376,6 +422,60 @@ export default function AdminConsole() {
               setSelectedCampus={setUserCampusFilter}
               search={search}
               setSearch={setSearch}
+              currentUserId={admin.id}
+              onCreate={(data) =>
+                runAction(
+                  () => apiRequest("/auth/users", token, { method: "POST", body: JSON.stringify(data) }),
+                  "User account created."
+                )
+              }
+              onRoleChange={(user, role: UserRole) =>
+                runAction(
+                  () => apiRequest(`/auth/users/${user.id}/role`, token, { method: "PUT", body: JSON.stringify({ role }) }),
+                  `${user.name}'s role changed to ${role}.`
+                )
+              }
+              onDelete={(user) => {
+                if (!window.confirm(
+                  `Permanently delete ${user.name} (${user.email})? This can also delete their account-owned records and cannot be undone.`
+                )) return;
+                void runAction(
+                  () => apiRequest(`/auth/users/${user.id}`, token, { method: "DELETE" }),
+                  `${user.name} was deleted.`
+                );
+              }}
+            />
+          )}
+
+          {section === "Delivery Regions" && (
+            <DeliveryRegionsSection
+              regions={deliveryRegions}
+              sellers={sellers}
+              onSave={(data, id) =>
+                runAction(
+                  () => apiRequest(id ? `/delivery-regions/${id}` : "/delivery-regions", token, {
+                    method: id ? "PATCH" : "POST",
+                    body: JSON.stringify(data),
+                  }),
+                  id ? "Delivery place updated." : "Delivery place created."
+                )
+              }
+              onToggleActive={(region) =>
+                void runAction(
+                  () => apiRequest(`/delivery-regions/${region.id}`, token, {
+                    method: "PATCH",
+                    body: JSON.stringify({ isActive: !region.isActive }),
+                  }),
+                  `${region.name} ${region.isActive ? "disabled" : "enabled"}.`
+                )
+              }
+              onDelete={(region) => {
+                if (!window.confirm(`Delete "${region.name}" for ${region.seller?.businessName || "this seller"}? Existing orders will keep their saved delivery fee and place name.`)) return;
+                void runAction(
+                  () => apiRequest(`/delivery-regions/${region.id}`, token, { method: "DELETE" }),
+                  `${region.name} deleted.`
+                );
+              }}
             />
           )}
 

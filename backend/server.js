@@ -16,15 +16,24 @@ const gpsRoutes = require("./src/routes/gps.routes");
 const categoryRoutes = require("./src/routes/category.routes");
 const foodRoutes = require("./src/routes/food.routes");
 const sellerRoutes = require("./src/routes/seller.routes");
+const deliveryRegionRoutes = require("./src/routes/delivery-region.routes");
 const paymentRoutes = require("./src/routes/payment.routes"); // 💳 Chapa
 
-// ✅ The app only uses these 3 statuses (all exist in the OrderStatus enum)
-const VALID_ORDER_STATUSES = ["pending", "approved", "rejected"];
+const VALID_ORDER_STATUSES = [
+  "pending", "approved", "rejected", "preparing", "ready_for_pickup",
+  "picked_up", "on_the_way", "delivered", "cancelled",
+];
 
 const STATUS_MESSAGES = {
   pending: "Order received ⏳",
   approved: "Your order was approved ✅",
   rejected: "Your order was rejected ❌",
+  preparing: "Your order is being prepared",
+  ready_for_pickup: "Your order is ready for pickup",
+  picked_up: "Your order has been picked up",
+  on_the_way: "Your order is on the way",
+  delivered: "Your order was delivered",
+  cancelled: "Your order was cancelled",
 };
 
 const app = express();
@@ -92,6 +101,9 @@ console.log("   ✅ /api/foods");
 
 app.use("/api/sellers", sellerRoutes);
 console.log("   ✅ /api/sellers");
+
+app.use("/api/delivery-regions", deliveryRegionRoutes);
+console.log("   ✅ /api/delivery-regions");
 
 app.use("/api/payments", paymentRoutes);
 console.log("   ✅ /api/payments");
@@ -219,6 +231,26 @@ async function start() {
     pingTimeout: 30000,
   });
 
+  io.use((socket, next) => {
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== "string" || !token) {
+      return next(new Error("Unauthorized"));
+    }
+
+    try {
+      const payload = jwt.verify(token, process.env.JWT_SECRET);
+      const userId = payload.id ?? payload.userId ?? payload.sub;
+      if (!userId || !payload.role) {
+        return next(new Error("Unauthorized"));
+      }
+      socket.data.userId = userId;
+      socket.data.role = String(payload.role).toLowerCase();
+      next();
+    } catch {
+      next(new Error("Unauthorized"));
+    }
+  });
+
   app.set("io", io);
 
   const adminIo = io.of("/admin");
@@ -245,10 +277,34 @@ async function start() {
   io.on("connection", (socket) => {
     console.log("🔌 Socket connected:", socket.id);
 
-    socket.on("join_order_room", ({ order_id } = {}) => {
+    socket.on("join_order_room", async ({ order_id } = {}) => {
       if (!order_id) return;
-      socket.join(`order_${order_id}`);
-      console.log(`👤 Joined room order_${order_id}`);
+      try {
+        const order = await prisma.order.findUnique({
+          where: { id: order_id },
+          select: { customerId: true, courierId: true, sellerId: true },
+        });
+        const seller = socket.data.role === "seller"
+          ? await prisma.sellerProfile.findUnique({
+              where: { userId: socket.data.userId },
+              select: { id: true },
+            })
+          : null;
+        const authorized = Boolean(order) && (
+          socket.data.role === "admin" ||
+          order.customerId === socket.data.userId ||
+          order.courierId === socket.data.userId ||
+          (seller && seller.id === order.sellerId)
+        );
+        if (!authorized) {
+          return socket.emit("order_room_error", { error: "Forbidden" });
+        }
+        socket.join(`order_${order_id}`);
+        console.log(`👤 Joined room order_${order_id}`);
+      } catch (error) {
+        console.error("join_order_room error:", error);
+        socket.emit("order_room_error", { error: "Failed to join order updates" });
+      }
     });
 
     socket.on("leave_order_room", ({ order_id } = {}) => {
@@ -257,8 +313,11 @@ async function start() {
       console.log(`👋 Left room order_${order_id}`);
     });
 
-    socket.on("courier_online", async ({ courier_id } = {}) => {
-      if (!courier_id) return;
+    socket.on("courier_online", async () => {
+      if (!["courier", "rider"].includes(socket.data.role)) {
+        return socket.emit("gps_error", { error: "Couriers and riders only" });
+      }
+      const courier_id = socket.data.userId;
       socket.join(`courier_${courier_id}`);
       socket.data.courierId = courier_id;
 
@@ -286,11 +345,26 @@ async function start() {
         accuracy = 0,
       } = payload;
 
-      if (!courier_id || latitude == null || longitude == null) {
+      if (
+        !["courier", "rider"].includes(socket.data.role) ||
+        courier_id !== socket.data.userId ||
+        latitude == null ||
+        longitude == null
+      ) {
         return socket.emit("gps_error", { error: "Missing required fields" });
       }
 
       try {
+        if (order_id) {
+          const assignedOrder = await prisma.order.findFirst({
+            where: { id: order_id, courierId: socket.data.userId },
+            select: { id: true },
+          });
+          if (!assignedOrder) {
+            return socket.emit("gps_error", { error: "Order is not assigned to this courier" });
+          }
+        }
+
         await prisma.courierLocation.upsert({
           where: { courierId: courier_id },
           update: {
@@ -359,8 +433,6 @@ async function start() {
               etaText,
             };
 
-            // Arrival is only broadcast. The order status is NOT changed here
-            // because the app only uses pending / approved / rejected.
             if (distance <= 100) {
               arrived = true;
               io.to(`order_${order_id}`).emit("courier_arrived", {
@@ -395,14 +467,38 @@ async function start() {
       const { order_id, status } = payload || {};
       if (!order_id || !status) return;
 
-      // ✅ Only pending / approved / rejected are allowed
-      if (!VALID_ORDER_STATUSES.includes(status)) {
+      if (typeof status !== "string" || !VALID_ORDER_STATUSES.includes(status)) {
         return socket.emit("order_status_error", {
           error: `Invalid status "${status}". Allowed: ${VALID_ORDER_STATUSES.join(", ")}`,
         });
       }
 
       try {
+        const existing = await prisma.order.findUnique({
+          where: { id: order_id },
+          select: { id: true, customerId: true, courierId: true, sellerId: true },
+        });
+        if (!existing) {
+          return socket.emit("order_status_error", { error: "Order not found" });
+        }
+
+        const role = socket.data.role;
+        let allowed = role === "admin";
+        if (role === "seller") {
+          const seller = await prisma.sellerProfile.findUnique({
+            where: { userId: socket.data.userId },
+            select: { id: true },
+          });
+          allowed = seller?.id === existing.sellerId &&
+            ["approved", "preparing", "ready_for_pickup", "rejected", "cancelled"].includes(status);
+        } else if (role === "courier" || role === "rider") {
+          allowed = existing.courierId === socket.data.userId &&
+            ["picked_up", "on_the_way", "delivered"].includes(status);
+        }
+        if (!allowed) {
+          return socket.emit("order_status_error", { error: "Forbidden" });
+        }
+
         const order = await prisma.order.update({
           where: { id: order_id },
           data: { status },
@@ -443,7 +539,9 @@ async function start() {
             where: { courierId },
             data: { isOnline: false },
           });
-        } catch {}
+        } catch (error) {
+          console.error("Courier disconnect cleanup error:", error);
+        }
       }
     });
   });

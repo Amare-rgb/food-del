@@ -1,6 +1,17 @@
 const { prisma } = require('../lib/prisma');
 const gps = require('../services/gps.service');
 
+const getTrackableOrder = async (orderId) =>
+  prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, customerId: true, courierId: true },
+  });
+
+const canTrackOrder = (order, user) =>
+  user.role === 'admin' ||
+  order.customerId === user.id ||
+  order.courierId === user.id;
+
 // ═══════════════════════════════════════════
 // POST /api/gps/courier/location
 // Courier pushes current position
@@ -15,13 +26,32 @@ exports.pushLocation = async (req, res) => {
     orderId,
   } = req.body;
 
-  if (typeof lat !== 'number' || typeof lng !== 'number') {
+  if (
+    typeof lat !== 'number' ||
+    typeof lng !== 'number' ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
     return res
       .status(400)
-      .json({ success: false, error: 'lat and lng must be numbers' });
+      .json({ success: false, error: 'lat and lng must be valid coordinates' });
   }
 
   try {
+    if (orderId) {
+      const order = await getTrackableOrder(orderId);
+      if (!order) {
+        return res.status(404).json({ success: false, error: 'Order not found' });
+      }
+      if (order.courierId !== req.user.id) {
+        return res.status(403).json({ success: false, error: 'Order is not assigned to this courier' });
+      }
+    }
+
     await gps.updateCourierLocation({
       courierId: req.user.id,
       orderId: orderId || null,
@@ -63,6 +93,10 @@ exports.getCourierForOrder = async (req, res) => {
       return res
         .status(404)
         .json({ success: false, error: 'Order not found' });
+    }
+
+    if (!canTrackOrder(order, req.user)) {
+      return res.status(403).json({ success: false, error: 'Forbidden' });
     }
 
     if (!order.courierId) {
@@ -119,6 +153,14 @@ exports.getCourierForOrder = async (req, res) => {
 // ═══════════════════════════════════════════
 exports.getOrderHistory = async (req, res) => {
   try {
+    const order = await getTrackableOrder(req.params.orderId);
+    if (!order) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+    if (!canTrackOrder(order, req.user)) {
+      return res.status(403).json({ success: false, error: 'Forbidden' });
+    }
+
     const points = await prisma.locationHistory.findMany({
       where: { orderId: req.params.orderId },
       orderBy: { createdAt: 'asc' },

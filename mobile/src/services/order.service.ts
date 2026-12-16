@@ -38,6 +38,7 @@ export interface CreateOrderPayload {
   deliveryAddress?: DeliveryAddress;
   deliveryAddr?: string;
   deliveryCampus?: string;
+  deliveryRegionId?: string;
   deliveryFee?: number;
   deliveryLat?: number;
   deliveryLng?: number;
@@ -85,7 +86,7 @@ export const orderService = {
   // Convenience wrappers (courier flow)
   // ═══════════════════════════════════════
   markPickedUp: (id: string) =>
-    orderService.updateStatus(id, "picked_up"),
+    orderService.accept(id),
 
   markOnTheWay: (id: string) =>
     orderService.updateStatus(id, "on_the_way"),

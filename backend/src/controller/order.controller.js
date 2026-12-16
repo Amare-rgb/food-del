@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const { prisma } = require("../lib/prisma");
+const { sendPush } = require("../utils/notifications");
 
 // ═══════════════════════════════════════════
 // VALIDATION SCHEMAS
@@ -21,7 +22,7 @@ const createSchema = z.object({
   deliveryLng: z.number().optional(),
   deliveryAddr: z.string().optional(),
   deliveryCampus: z.string().optional(),
-  deliveryFee: z.number().nonnegative().optional(),
+  deliveryRegionId: z.string().min(1).optional(),
   totalAmount: z.number().positive().optional(),
 });
 
@@ -33,8 +34,20 @@ const statusSchema = z.object({
 });
 
 const VALID_STATUSES = [
-  "pending", "approved", "rejected", "preparing", "ready_for_pickup", "picked_up", "on_the_way", "delivered", "cancelled",
+  "pending", "approved", "rejected", "preparing", "ready_for_pickup",
+  "picked_up", "on_the_way", "delivered", "cancelled",
 ];
+const STATUS_MESSAGES = {
+  pending: "Order received",
+  approved: "Your order was approved",
+  rejected: "Your order was rejected",
+  preparing: "Your order is being prepared",
+  ready_for_pickup: "Your order is ready for pickup",
+  picked_up: "Your order has been picked up",
+  on_the_way: "Your order is on the way",
+  delivered: "Your order was delivered",
+  cancelled: "Your order was cancelled",
+};
 
 function notifyAdmins(req, notification) {
   req.app.get("io")?.of("/admin").emit("admin:notification", {
@@ -83,6 +96,7 @@ const transformOrder = (o, enrichedItems) => ({
   sellerId: o.sellerId || o.seller?.id || undefined,
   sellerName: o.sellerName || o.seller?.businessName || undefined,
   campus: o.deliveryCampus || o.seller?.campus || o.customer?.campus || undefined,
+  deliveryRegionId: o.deliveryRegionId || undefined,
   dormBlock: o.customer?.dormBlock || undefined,
   dormRoom: o.customer?.dormRoom || undefined,
   deliveryFee: Number(o.deliveryFee ?? o.seller?.deliveryFee ?? 15),
@@ -123,30 +137,54 @@ exports.create = async (req, res) => {
       include: { seller: true },
     });
 
-    if (foods.length === 0) {
-      return res.status(400).json({ error: "No valid food items found" });
+    if (foods.length !== new Set(foodIds).size) {
+      return res.status(400).json({ error: "One or more selected foods were not found" });
     }
 
     const foodMap = new Map(foods.map((f) => [f.id, f]));
+    const sellerIds = new Set(foods.map((food) => food.sellerId).filter(Boolean));
+    if (foods.some((food) => !food.sellerId) || sellerIds.size !== 1) {
+      return res.status(400).json({
+        error: "An order can only contain available items from one seller.",
+      });
+    }
+
     for (const item of items) {
       const food = foodMap.get(item.foodId);
-      if (!food) {
-        return res.status(400).json({ error: `Food ${item.foodId} not found` });
-      }
       if (food.isAvailable === false) {
         return res.status(400).json({ error: `${food.name} is currently unavailable` });
       }
     }
 
     const primaryFood = foodMap.get(items[0].foodId);
+    const seller = primaryFood.seller;
+    if (
+      !seller ||
+      !seller.isApproved ||
+      !seller.isOpen ||
+      seller.subscriptionExpiry <= new Date()
+    ) {
+      return res.status(400).json({ error: "This seller is currently unavailable." });
+    }
+
     const sellerId = primaryFood?.sellerId || null;
     const sellerName = primaryFood?.seller?.businessName || null;
-    const deliveryFee =
-      parsed.data.deliveryFee !== undefined
-        ? parsed.data.deliveryFee
-        : Number(primaryFood?.seller?.deliveryFee ?? 15);
+    let deliveryRegion = null;
+    if (parsed.data.deliveryRegionId) {
+      deliveryRegion = await prisma.deliveryRegion.findFirst({
+        where: {
+          id: parsed.data.deliveryRegionId,
+          sellerId,
+          isActive: true,
+        },
+      });
+      if (!deliveryRegion) {
+        return res.status(400).json({ error: "Select an active delivery place for this seller." });
+      }
+    }
+    const deliveryFee = Number(deliveryRegion?.deliveryFee ?? seller.deliveryFee ?? 15);
     const deliveryCampus =
-      parsed.data.deliveryCampus || primaryFood?.seller?.campus || null;
+      deliveryRegion?.name || parsed.data.deliveryCampus || primaryFood?.seller?.campus || null;
 
     const itemsSubtotal = items.reduce((sum, item) => {
       const food = foodMap.get(item.foodId);
@@ -177,6 +215,7 @@ exports.create = async (req, res) => {
       data: {
         customerId: req.user.id,
         sellerId,
+        ...(deliveryRegion && { deliveryRegionId: deliveryRegion.id }),
         sellerName,
         deliveryCampus,
         deliveryFee,
@@ -388,9 +427,12 @@ exports.getById = async (req, res) => {
     const role = (req.user.role || "").toLowerCase();
     const isOwner = order.customerId === req.user.id;
     const isCourier = order.courierId === req.user.id;
+    const isSeller = role === "seller" &&
+      (await prisma.sellerProfile.findUnique({ where: { userId: req.user.id }, select: { id: true } }))
+        ?.id === order.sellerId;
     const isAdmin = role === "admin";
 
-    if (!isOwner && !isCourier && !isAdmin) {
+    if (!isOwner && !isCourier && !isSeller && !isAdmin) {
       return res.status(403).json({ error: "Forbidden" });
     }
 
@@ -423,12 +465,33 @@ exports.accept = async (req, res) => {
       return res.status(409).json({ error: "Order already taken" });
     }
 
-    const order = await prisma.order.update({
+    if (!existing.courierId) {
+      const claimed = await prisma.order.updateMany({
+        where: {
+          id: req.params.id,
+          courierId: null,
+          status: { in: ["approved", "preparing", "ready_for_pickup"] },
+        },
+        data: { courierId: req.user.id, status: "picked_up" },
+      });
+      if (claimed.count === 0) {
+        const current = await prisma.order.findUnique({
+          where: { id: req.params.id },
+          select: { courierId: true },
+        });
+        if (!current || current.courierId !== req.user.id) {
+          return res.status(409).json({ error: "Order was accepted by another courier" });
+        }
+      }
+    } else {
+      await prisma.order.update({
+        where: { id: req.params.id },
+        data: { status: "picked_up" },
+      });
+    }
+
+    const order = await prisma.order.findUnique({
       where: { id: req.params.id },
-      data: {
-        courierId: req.user.id,
-        status: "picked_up",
-      },
       include: { courier: true, customer: true, seller: true },
     });
 
@@ -467,7 +530,6 @@ exports.updateStatus = async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Not found" });
 
-    let assignCourierId;
     if (isSeller) {
       const sellerProfile = await prisma.sellerProfile.findUnique({
         where: { userId: req.user.id },
@@ -486,7 +548,7 @@ exports.updateStatus = async (req, res) => {
         return res.status(403).json({ error: "Not assigned to this order" });
       }
       if (!existing.courierId) {
-        assignCourierId = req.user.id;
+        return res.status(409).json({ error: "Accept the order before updating its delivery status" });
       }
       const courierAllowed = ["picked_up", "on_the_way", "delivered"];
       if (!courierAllowed.includes(newStatus)) {
@@ -504,8 +566,6 @@ exports.updateStatus = async (req, res) => {
       where: { id: req.params.id },
       data: {
         status: newStatus,
-        ...(assignCourierId && { courierId: assignCourierId }),
-        ...(newStatus === "delivered" && { paymentStatus: "paid", paidAt: existing.paidAt || new Date() }),
       },
       include: { courier: true, customer: true, seller: true },
     });
@@ -516,6 +576,19 @@ exports.updateStatus = async (req, res) => {
       status: order.status,
       title: "Order status updated",
       message: `Order #${order.id.slice(-8).toUpperCase()} is now ${newStatus.replaceAll("_", " ")}.`,
+    });
+
+    req.app.get("io")?.to(`order_${order.id}`).emit("order_status_changed", {
+      order_id: order.id,
+      status: order.status,
+      timestamp: Date.now(),
+    });
+
+    const statusMessage = STATUS_MESSAGES[order.status] ||
+      `Your order is now ${order.status.replaceAll("_", " ")}.`;
+    await sendPush(order.customerId, "Order Update", statusMessage, {
+      order_id: order.id,
+      status: order.status,
     });
 
     const enrichedItems = await enrichItems(order.items);

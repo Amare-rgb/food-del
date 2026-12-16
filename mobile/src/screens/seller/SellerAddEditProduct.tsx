@@ -19,6 +19,7 @@ import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
 import { PRODUCT_CATEGORIES, UOG_THEME } from '../../data/campusData';
 import type { Product } from '../../types/types';
+import { sellerService } from '../../services/seller.service';
 
 const QUICK_PRICES = [45, 75, 110, 160];
 
@@ -37,6 +38,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
   const [imageUrl, setImageUrl] = useState(
     existing?.imageUrl || existing?.image || ''
   );
+  const [pickedImage, setPickedImage] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [inStock, setInStock] = useState<boolean>(existing?.inStock ?? true);
   const [isNew, setIsNew] = useState<boolean>(existing?.isNew ?? true);
   const [isMostSold, setIsMostSold] = useState<boolean>(
@@ -58,6 +60,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
         quality: 0.75,
       });
       if (!res.canceled && res.assets?.[0]?.uri) {
+        setPickedImage(res.assets[0]);
         setImageUrl(res.assets[0].uri);
         setErrorMsg(null);
       }
@@ -81,6 +84,16 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
 
     setSaving(true);
     try {
+      const hostedImageUrl = pickedImage
+        ? await sellerService.uploadProductImage({
+            uri: pickedImage.uri,
+            name: pickedImage.fileName || `food-${Date.now()}.jpg`,
+            type: pickedImage.mimeType || 'image/jpeg',
+          })
+        : imageUrl.trim() || undefined;
+      if (hostedImageUrl && !/^https:\/\//i.test(hostedImageUrl)) {
+        throw new Error('Please reselect and upload this image before saving; local device paths cannot be published.');
+      }
       await upsertProduct({
         id: existing?.id,
         sellerId: existing?.sellerId || activeSeller.id,
@@ -90,7 +103,7 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
         description: description.trim() || undefined,
         price: parsedPrice,
         category,
-        imageUrl: imageUrl.trim() || undefined,
+        imageUrl: hostedImageUrl,
         inStock,
         isNew,
         isMostSold,
@@ -139,7 +152,12 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
             <View style={styles.labelRow}>
               <Text style={[styles.label, { marginTop: 0 }]}>Product Image</Text>
               {imageUrl ? (
-                <TouchableOpacity onPress={() => setImageUrl('')}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setImageUrl('');
+                    setPickedImage(null);
+                  }}
+                >
                   <Text style={styles.clearLink}>Clear photo</Text>
                 </TouchableOpacity>
               ) : null}
@@ -159,7 +177,10 @@ const SellerAddEditProduct = ({ route, navigation }: any) => {
               placeholder="Or paste Image URL (https://...)"
               placeholderTextColor={UOG_THEME.textMuted}
               value={imageUrl}
-              onChangeText={setImageUrl}
+              onChangeText={(value) => {
+                setImageUrl(value);
+                setPickedImage(null);
+              }}
               autoCapitalize="none"
             />
 
