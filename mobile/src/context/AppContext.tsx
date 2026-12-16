@@ -7,7 +7,7 @@ import React, {
   ReactNode,
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import api from '../utils/api';
+import api, { setUnauthorizedHandler } from '../utils/api';
 import { authService } from '../services/auth.service';
 import { sellerService } from '../services/seller.service';
 import {
@@ -254,7 +254,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setToken(null);
+      setUser(null);
+      setIsCustomerView(false);
+      setOrders([]);
+      setCampusOrders([]);
+    });
     bootstrap();
+    return () => setUnauthorizedHandler(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -488,15 +496,17 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       deliveryLng: lng,
       notes: data.notes,
     });
-    await clearCart();
+    if (data.paymentMethod !== 'chapa') {
+      await clearCart();
+    }
     await refreshOrders();
     return res.data;
   };
 
-  const refreshOrders = async () => {
-    if (!token) return;
+  const refreshOrders = useCallback(async () => {
+    if (!token || !user) return;
     await loadRoleData(user);
-  };
+  }, [token, user, loadRoleData]);
 
   // ─── Real Seller / Product / Order / Rider Mutations ───
   const activeSeller: SellerProfile | null =

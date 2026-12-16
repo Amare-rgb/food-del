@@ -6,6 +6,8 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Alert,
+  Linking,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, WebViewNavigation } from 'react-native-webview';
@@ -16,8 +18,7 @@ import { COLORS, SIZES, FONTS } from '../utils/theme';
 
 const RETURN_PATH = '/payments/chapa/return';
 
-// ⏱ 50 seconds so the user can read the receipt
-const SUCCESS_DELAY_MS = 50000; 
+const SUCCESS_DELAY_MS = 2000;
 
 type VerifyDetails = {
   txRef: string;
@@ -30,7 +31,7 @@ type VerifyDetails = {
 
 const ChapaPaymentScreen = ({ route, navigation }: any) => {
   const { orderId, total } = route.params;
-  const { clearCart } = useApp();
+  const { clearCart, refreshOrders, token } = useApp();
 
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
   const [txRef, setTxRef] = useState<string | null>(null);
@@ -75,6 +76,16 @@ const ChapaPaymentScreen = ({ route, navigation }: any) => {
 
   useEffect(() => {
     let cancelled = false;
+
+    if (!token) {
+      setLoading(false);
+      Alert.alert(
+        'Session Expired',
+        'Please sign in again to complete payment.',
+        [{ text: 'Sign In', onPress: () => navigation.replace('Login') }]
+      );
+      return;
+    }
 
     (async () => {
       try {
@@ -128,9 +139,10 @@ const ChapaPaymentScreen = ({ route, navigation }: any) => {
       if (isPaid) {
         verifyDoneRef.current = true;
 
-        try {
-          await clearCart();
-        } catch {}
+        await Promise.all([
+          clearCart().catch(() => {}),
+          refreshOrders().catch(() => {}),
+        ]);
 
         const d: VerifyDetails = {
           txRef: body?.details?.txRef || ref,
@@ -223,32 +235,64 @@ const ChapaPaymentScreen = ({ route, navigation }: any) => {
       </View>
 
       {checkoutUrl ? (
-        <View style={{ flex: 1 }}>
-          <WebView<unknown>
-            ref={webViewRef}
-            source={{ uri: checkoutUrl }}
-            onNavigationStateChange={onNavChange}
-            onShouldStartLoadWithRequest={(req) => {
-              if (txRef && isReturnUrl(req.url, txRef)) {
-                verify(txRef);
-                return false;
-              }
-              return true;
-            }}
-            javaScriptEnabled
-            domStorageEnabled
-            thirdPartyCookiesEnabled
-            mixedContentMode="always"
-            startInLoadingState
-            renderLoading={() => (
-              <View style={styles.center}>
-                <ActivityIndicator size="large" color={COLORS.primary} />
-              </View>
-            )}
-            setSupportMultipleWindows={false}
-            allowsBackForwardNavigationGestures={false}
-          />
-        </View>
+        Platform.OS === 'web' ? (
+          <View style={styles.webBox}>
+            <Ionicons name="card-outline" size={48} color={COLORS.primary} />
+            <Text style={styles.webTitle}>Complete Chapa Payment</Text>
+            <Text style={styles.webSub}>
+              Open Chapa Checkout in your browser, complete the payment, then tap Verify Payment below.
+            </Text>
+            <TouchableOpacity
+              style={styles.webPrimaryBtn}
+              onPress={() => Linking.openURL(checkoutUrl)}
+            >
+              <Text style={styles.webPrimaryText}>Open Chapa Checkout</Text>
+            </TouchableOpacity>
+            {txRef ? (
+              <TouchableOpacity
+                style={styles.webVerifyBtn}
+                onPress={() => verify(txRef)}
+              >
+                <Text style={styles.webVerifyText}>I've Paid — Verify Now</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : (
+          <View style={{ flex: 1 }}>
+            <WebView<unknown>
+              ref={webViewRef}
+              source={{ uri: checkoutUrl }}
+              onNavigationStateChange={onNavChange}
+              onShouldStartLoadWithRequest={(req) => {
+                if (txRef && isReturnUrl(req.url, txRef)) {
+                  verify(txRef);
+                  return false;
+                }
+                return true;
+              }}
+              javaScriptEnabled
+              domStorageEnabled
+              thirdPartyCookiesEnabled
+              mixedContentMode="always"
+              startInLoadingState
+              renderLoading={() => (
+                <View style={styles.center}>
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                </View>
+              )}
+              setSupportMultipleWindows={false}
+              allowsBackForwardNavigationGestures={false}
+            />
+            {txRef && !delaying ? (
+              <TouchableOpacity
+                style={styles.verifyBarBtn}
+                onPress={() => verify(txRef)}
+              >
+                <Text style={styles.verifyBarText}>Already paid? Tap to Verify & Confirm</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        )
       ) : null}
 
       {(loading || verifying) && (
@@ -365,7 +409,43 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontWeight: '700',
     fontSize: 13,
-  }
+  },
+  verifyBarBtn: {
+    backgroundColor: '#F3F4F6',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  verifyBarText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  webBox: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    gap: 12,
+  },
+  webTitle: { fontSize: 20, fontWeight: '800', color: COLORS.dark },
+  webSub: { fontSize: 14, color: COLORS.gray, textAlign: 'center', maxWidth: 340 },
+  webPrimaryBtn: {
+    marginTop: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+    borderRadius: 12,
+  },
+  webPrimaryText: { color: COLORS.white, fontWeight: '700', fontSize: 15 },
+  webVerifyBtn: {
+    backgroundColor: '#E8F5E9',
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  webVerifyText: { color: '#1B5E20', fontWeight: '700', fontSize: 14 },
 });
 
 export default ChapaPaymentScreen;

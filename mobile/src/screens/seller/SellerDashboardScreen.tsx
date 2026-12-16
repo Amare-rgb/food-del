@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -8,14 +8,27 @@ import {
   TouchableOpacity,
   Modal,
   Image,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 
 import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
+import SellerAnalyticsCharts from '../../components/SellerAnalyticsCharts';
+import SellerOrderStatusModal, {
+  SELLER_STATUS_META,
+} from '../../components/SellerOrderStatusModal';
 import { UOG_THEME } from '../../data/campusData';
-import type { Order } from '../../types/types';
+import type { Order, OrderStatus, SellerAnalytics } from '../../types/types';
+
+const toDayKey = (value: string | Date) => {
+  const dt = new Date(value);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
 
 const SellerDashboardScreen = ({ navigation }: any) => {
   const {
@@ -26,26 +39,210 @@ const SellerDashboardScreen = ({ navigation }: any) => {
     toggleProductStock,
     campusOrders,
     updateCampusOrderStatus,
+    refreshOrders,
+    refreshCatalog,
   } = useApp();
 
+  const [refreshing, setRefreshing] = useState(false);
   const [renewModalVisible, setRenewModalVisible] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<'Monthly' | 'Quarterly'>('Monthly');
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshOrders();
+    }, [refreshOrders])
+  );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([refreshOrders(), refreshCatalog()]);
+    setRefreshing(false);
+  };
 
   const sellerProducts = useMemo(
     () => (activeSeller ? products.filter((p) => p.sellerId === activeSeller.id) : []),
     [products, activeSeller?.id]
   );
 
-  const inStockCount = useMemo(
-    () => sellerProducts.filter((p) => p.inStock).length,
-    [sellerProducts]
-  );
-
   const sellerOrders = useMemo(
     () => (activeSeller ? campusOrders.filter((o) => o.sellerId === activeSeller.id) : []),
     [campusOrders, activeSeller?.id]
   );
+
+  const analytics = useMemo<SellerAnalytics>(() => {
+    const todayKey = toDayKey(new Date());
+    const dailyMap = new Map<
+      string,
+      { dateKey: string; label: string; revenue: number; orders: number }
+    >();
+
+    for (let offset = 6; offset >= 0; offset--) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - offset);
+      const key = toDayKey(d);
+      const label =
+        offset === 0
+          ? 'Today'
+          : d.toLocaleDateString('en-US', { weekday: 'short' });
+      dailyMap.set(key, { dateKey: key, label, revenue: 0, orders: 0 });
+    }
+
+    const statusCounts = {
+      pending: 0,
+      preparing: 0,
+      ready_for_pickup: 0,
+      delivered: 0,
+      other: 0,
+    };
+
+    const uniqueCustomers = new Set<string>();
+    const productStatsMap = new Map<
+      string,
+      { name: string; quantity: number; revenue: number }
+    >();
+    const menuNameById = new Map(sellerProducts.map((m) => [m.id, m.name]));
+    const menuPriceById = new Map(
+      sellerProducts.map((m) => [m.id, Number(m.price || 0)])
+    );
+
+    let totalRevenue = 0;
+    let validOrders = 0;
+    let todayRevenue = 0;
+    let todayOrders = 0;
+    const paymentMap = {
+      chapa: { method: 'Chapa', count: 0, amount: 0 },
+      cash: { method: 'Cash', count: 0, amount: 0 },
+    };
+
+    for (const o of sellerOrders) {
+      const cust: any = (o as any).customer || o.user || {};
+      uniqueCustomers.add(
+        o.customerId || cust.id || cust.email || cust.name || o.id
+      );
+
+      const st = String(o.status || 'pending').toLowerCase();
+      const amt = Number(o.totalAmount ?? o.total ?? 0);
+      const isCancelled = st === 'rejected' || st === 'cancelled';
+
+      if (st === 'pending') statusCounts.pending += 1;
+      else if (st === 'approved' || st === 'preparing') statusCounts.preparing += 1;
+      else if (
+        st === 'ready_for_pickup' ||
+        st === 'picked_up' ||
+        st === 'on_the_way'
+      ) {
+        statusCounts.ready_for_pickup += 1;
+      } else if (st === 'delivered') {
+        statusCounts.delivered += 1;
+      } else {
+        statusCounts.other += 1;
+      }
+
+      if (!isCancelled) {
+        validOrders += 1;
+        totalRevenue += amt;
+
+        if (o.createdAt) {
+          const key = toDayKey(o.createdAt);
+          if (dailyMap.has(key)) {
+            const entry = dailyMap.get(key)!;
+            entry.revenue += amt;
+            entry.orders += 1;
+          }
+          if (key === todayKey) {
+            todayRevenue += amt;
+            todayOrders += 1;
+          }
+        }
+
+        const pm = String(o.paymentMethod || 'cash').toLowerCase();
+        const pmBucket = pm === 'chapa' ? paymentMap.chapa : paymentMap.cash;
+        pmBucket.count += 1;
+        pmBucket.amount += amt;
+
+        const rawItems = Array.isArray(o.items) ? o.items : [];
+        for (const it of rawItems) {
+          const qty = Number(it?.quantity || 1);
+          const foodId = it?.foodId;
+          const itemName =
+            it?.name || (foodId && menuNameById.get(foodId)) || 'Menu Item';
+          const unitPrice = Number(
+            it?.price ?? (foodId && menuPriceById.get(foodId)) ?? 0
+          );
+          const prev = productStatsMap.get(itemName) || {
+            name: itemName,
+            quantity: 0,
+            revenue: 0,
+          };
+          prev.quantity += qty;
+          prev.revenue += unitPrice * qty;
+          productStatsMap.set(itemName, prev);
+        }
+      }
+    }
+
+    const categoryMap = new Map<
+      string,
+      { category: string; inStock: number; outOfStock: number; total: number }
+    >();
+    let inStockProducts = 0;
+    for (const item of sellerProducts) {
+      if (item.inStock) inStockProducts += 1;
+      const catName = item.category || 'Other';
+      const bucket = categoryMap.get(catName) || {
+        category: catName,
+        inStock: 0,
+        outOfStock: 0,
+        total: 0,
+      };
+      bucket.total += 1;
+      if (item.inStock) bucket.inStock += 1;
+      else bucket.outOfStock += 1;
+      categoryMap.set(catName, bucket);
+    }
+
+    const statusBreakdown = [
+      { key: 'pending', label: 'Pending', count: statusCounts.pending, color: '#F59E0B' },
+      { key: 'preparing', label: 'Preparing', count: statusCounts.preparing, color: '#2563EB' },
+      { key: 'ready_for_pickup', label: 'Ready / Transit', count: statusCounts.ready_for_pickup, color: '#7C3AED' },
+      { key: 'delivered', label: 'Delivered', count: statusCounts.delivered, color: '#1B5E20' },
+      { key: 'other', label: 'Rejected / Cancelled', count: statusCounts.other, color: '#DC2626' },
+    ];
+
+    const topProducts = Array.from(productStatsMap.values())
+      .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
+      .slice(0, 5);
+
+    return {
+      summary: {
+        totalOrders: sellerOrders.length,
+        validOrders,
+        pendingOrders: statusCounts.pending,
+        preparingOrders: statusCounts.preparing,
+        readyOrders: statusCounts.ready_for_pickup,
+        deliveredOrders: statusCounts.delivered,
+        rejectedOrders: statusCounts.other,
+        totalRevenue,
+        todayRevenue,
+        todayOrders,
+        uniqueCustomers: uniqueCustomers.size,
+        totalProducts: sellerProducts.length,
+        inStockProducts,
+        outOfStockProducts: sellerProducts.length - inStockProducts,
+      },
+      dailyTrend: Array.from(dailyMap.values()),
+      statusBreakdown,
+      topProducts,
+      categoryStock: Array.from(categoryMap.values()),
+      paymentBreakdown: [paymentMap.chapa, paymentMap.cash],
+    };
+  }, [sellerOrders, sellerProducts]);
+
+  const inStockCount = analytics.summary.inStockProducts;
+  const totalProductsCount = analytics.summary.totalProducts;
 
   const incomingOrders = useMemo(
     () =>
@@ -56,37 +253,9 @@ const SellerDashboardScreen = ({ navigation }: any) => {
     [sellerOrders]
   );
 
-  const pendingCount = useMemo(
-    () =>
-      sellerOrders.filter((o) => String(o.status).toLowerCase() === 'pending')
-        .length,
-    [sellerOrders]
-  );
-
-  const completedCount = useMemo(
-    () =>
-      sellerOrders.filter((o) => {
-        const s = String(o.status).toLowerCase();
-        return (
-          s === 'ready_for_pickup' ||
-          s === 'picked_up' ||
-          s === 'on_the_way' ||
-          s === 'delivered'
-        );
-      }).length,
-    [sellerOrders]
-  );
-
-  const todaysSales = useMemo(
-    () =>
-      sellerOrders
-        .filter((o) => {
-          const s = String(o.status).toLowerCase();
-          return s !== 'rejected' && s !== 'cancelled';
-        })
-        .reduce((sum, o) => sum + Number(o.totalAmount ?? o.total ?? 0), 0),
-    [sellerOrders]
-  );
+  const pendingCount = analytics.summary.pendingOrders;
+  const uniqueCustomersCount = analytics.summary.uniqueCustomers;
+  const displayRevenue = analytics.summary.totalRevenue;
 
   const subInfo = useMemo(() => {
     const expiryDate = new Date(activeSeller?.subscriptionExpiry || 0);
@@ -94,13 +263,14 @@ const SellerDashboardScreen = ({ navigation }: any) => {
     const daysLeft = Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
     const totalCycle = activeSeller?.subscriptionPlan === 'Quarterly' ? 90 : 30;
     const progressPct = Math.min(100, Math.round((daysLeft / totalCycle) * 100));
-    const formattedExpiry = Number.isFinite(expiryDate.getTime()) && expiryDate.getTime() > 0
-      ? expiryDate.toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        })
-      : 'Not active';
+    const formattedExpiry =
+      Number.isFinite(expiryDate.getTime()) && expiryDate.getTime() > 0
+        ? expiryDate.toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })
+        : 'Not active';
     return {
       active: daysLeft > 0,
       expiringSoon: daysLeft > 0 && daysLeft <= 5,
@@ -119,7 +289,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
 
   const handleOrderStatus = async (
     order: Order,
-    status: Order['status'],
+    status: OrderStatus,
     label: string
   ) => {
     try {
@@ -130,11 +300,14 @@ const SellerDashboardScreen = ({ navigation }: any) => {
     }
   };
 
+  const handleToggleStock = async (productId: string) => {
+    await toggleProductStock(productId);
+  };
+
   if (!activeSeller) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={[styles.heroHeader, { margin: 16, alignItems: 'center', gap: 8 }]}>
-          <Ionicons name="storefront-outline" size={38} color={UOG_THEME.green} />
           <Text style={styles.loungeName}>No Storefront Linked</Text>
           <Text style={[styles.loungeMeta, { textAlign: 'center' }]}>
             Ask an Admin to create or link your Campus Seller storefront profile.
@@ -149,11 +322,18 @@ const SellerDashboardScreen = ({ navigation }: any) => {
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[UOG_THEME.green]}
+            tintColor={UOG_THEME.green}
+          />
+        }
       >
         {/* ─── Toast Notification Banner ─── */}
         {notice ? (
           <View style={styles.toastBanner}>
-            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
             <Text style={styles.toastText}>{notice}</Text>
           </View>
         ) : null}
@@ -168,7 +348,9 @@ const SellerDashboardScreen = ({ navigation }: any) => {
               />
             ) : (
               <View style={[styles.storeLogo, styles.storeLogoFallback]}>
-                <Ionicons name="storefront" size={24} color="#FFFFFF" />
+                <Text style={styles.storeLogoText}>
+                  {activeSeller.businessName?.[0]?.toUpperCase() || 'S'}
+                </Text>
               </View>
             )}
 
@@ -178,11 +360,9 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                   {activeSeller.businessName}
                 </Text>
                 {activeSeller.isApproved ? (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={17}
-                    color={UOG_THEME.green}
-                  />
+                  <View style={styles.verifiedTag}>
+                    <Text style={styles.verifiedTagText}>Verified</Text>
+                  </View>
                 ) : null}
               </View>
               <Text style={styles.loungeMeta} numberOfLines={1}>
@@ -190,13 +370,11 @@ const SellerDashboardScreen = ({ navigation }: any) => {
               </Text>
               <View style={styles.heroMetaPills}>
                 <View style={styles.miniPill}>
-                  <Ionicons name="star" size={12} color={UOG_THEME.amber} />
                   <Text style={styles.miniPillText}>
-                    {(activeSeller.rating ?? 4.8).toFixed(1)}
+                    Rating {(activeSeller.rating ?? 4.8).toFixed(1)}
                   </Text>
                 </View>
                 <View style={styles.miniPill}>
-                  <Ionicons name="time-outline" size={12} color={UOG_THEME.green} />
                   <Text style={styles.miniPillText}>
                     {activeSeller.deliveryTime || '15-20 mins'}
                   </Text>
@@ -255,7 +433,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
               onPress={() => setRenewModalVisible(true)}
               activeOpacity={0.85}
             >
-              <Ionicons name="card-outline" size={14} color="#1F2937" />
               <Text style={styles.renewBtnText}>Renew</Text>
             </TouchableOpacity>
           </View>
@@ -276,118 +453,93 @@ const SellerDashboardScreen = ({ navigation }: any) => {
           </View>
         </View>
 
-        {/* ─── 2x2 Bento KPI Cards ─── */}
+        {/* ─── 2x2 Bento KPI Cards (Database totals) ─── */}
         <View style={styles.kpiGrid}>
           <TouchableOpacity
-            style={styles.kpiCard}
+            style={[styles.kpiCard, { borderTopColor: UOG_THEME.green }]}
             activeOpacity={0.85}
             onPress={() => navigation?.navigate('SellerEarnings')}
           >
-            <View style={[styles.kpiIcon, { backgroundColor: UOG_THEME.greenLight }]}>
-              <Ionicons name="wallet-outline" size={20} color={UOG_THEME.green} />
-            </View>
             <PriceText
-              amount={todaysSales}
+              amount={displayRevenue}
               style={styles.kpiValue}
               currencyStyle={styles.kpiCurrency}
               numberOfLines={1}
             />
-            <Text style={styles.kpiLabel}>Today's Earnings</Text>
+            <Text style={styles.kpiLabel}>Total Sales</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.kpiCard}
+            style={[styles.kpiCard, { borderTopColor: '#D97706' }]}
             activeOpacity={0.85}
             onPress={() => navigation?.navigate('SellerOrders')}
           >
-            <View style={[styles.kpiIcon, { backgroundColor: UOG_THEME.goldLight }]}>
-              <Ionicons name="hourglass-outline" size={20} color="#B45309" />
-            </View>
             <Text style={styles.kpiValue}>{pendingCount}</Text>
             <Text style={styles.kpiLabel}>Pending Orders</Text>
           </TouchableOpacity>
 
-          <View style={styles.kpiCard}>
-            <View style={[styles.kpiIcon, { backgroundColor: '#DBEAFE' }]}>
-              <Ionicons name="checkmark-done-outline" size={20} color="#1D4ED8" />
-            </View>
-            <Text style={styles.kpiValue}>{completedCount}</Text>
-            <Text style={styles.kpiLabel}>Ready / Delivered</Text>
-          </View>
+          <TouchableOpacity
+            style={[styles.kpiCard, { borderTopColor: '#7E22CE' }]}
+            activeOpacity={0.85}
+            onPress={() => navigation?.navigate('SellerUsers')}
+          >
+            <Text style={styles.kpiValue}>{uniqueCustomersCount}</Text>
+            <Text style={styles.kpiLabel}>Store Users</Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.kpiCard}
+            style={[styles.kpiCard, { borderTopColor: '#1D4ED8' }]}
             activeOpacity={0.85}
             onPress={() => navigation?.navigate('SellerProducts')}
           >
-            <View style={[styles.kpiIcon, { backgroundColor: '#F3E8FF' }]}>
-              <Ionicons name="cube-outline" size={20} color="#7E22CE" />
-            </View>
             <Text style={styles.kpiValue}>
               {inStockCount}
-              <Text style={styles.kpiFraction}>/{sellerProducts.length}</Text>
+              <Text style={styles.kpiFraction}>/{totalProductsCount}</Text>
             </Text>
             <Text style={styles.kpiLabel}>Menu In Stock</Text>
           </TouchableOpacity>
         </View>
 
-        {/* ─── Quick Merchant Actions ─── */}
-        <View style={styles.quickRow}>
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => navigation?.navigate('SellerAddEditProduct')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="add-circle" size={18} color={UOG_THEME.green} />
-            <Text style={styles.quickText}>Add Product</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => navigation?.navigate('SellerEarnings')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="wallet" size={18} color="#15803D" />
-            <Text style={styles.quickText}>Earnings</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => navigation?.navigate('SellerOrders')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="bag-handle" size={18} color="#1D4ED8" />
-            <Text style={styles.quickText}>Orders</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.quickBtn}
-            onPress={() => navigation?.navigate('SellerProducts')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="pricetags" size={18} color="#B45309" />
-            <Text style={styles.quickText}>Stock Edit</Text>
-          </TouchableOpacity>
-        </View>
+        {/* ─── Graphical Overview Charts from Database Orders & Menu ─── */}
+        <SellerAnalyticsCharts analytics={analytics} loading={false} />
 
-        {/* ─── Live Incoming Orders ─── */}
+        {/* ─── Live Incoming Orders (Tap card to change status) ─── */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Live Incoming Orders</Text>
           <TouchableOpacity onPress={() => navigation?.navigate('SellerOrders')}>
-            <Text style={styles.sectionAction}>See All ({sellerOrders.length}) ›</Text>
+            <Text style={styles.sectionAction}>See All ({sellerOrders.length})</Text>
           </TouchableOpacity>
         </View>
 
         {incomingOrders.length > 0 ? (
           incomingOrders.map((order) => {
             const st = String(order.status).toLowerCase();
+            const badge = SELLER_STATUS_META[st] || {
+              label: order.status,
+              bg: '#F3F4F6',
+              fg: '#374151',
+              stripe: '#9CA3AF',
+            };
             const itemList = Array.isArray(order.items) ? order.items : [];
             const isPaid = String(order.paymentStatus).toLowerCase() === 'paid';
             return (
-              <View key={order.id} style={styles.orderCard}>
+              <TouchableOpacity
+                key={order.id}
+                style={[styles.orderCard, { borderLeftColor: badge.stripe }]}
+                onPress={() => setSelectedOrder(order)}
+                activeOpacity={0.88}
+              >
                 <View style={styles.orderTop}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.orderBadgeRow}>
                       <Text style={styles.orderCode}>
                         #{order.id.slice(-6).toUpperCase()}
                       </Text>
+                      <View style={[styles.payPill, { backgroundColor: badge.bg }]}>
+                        <Text style={[styles.payPillText, { color: badge.fg }]}>
+                          {badge.label}
+                        </Text>
+                      </View>
                       <View
                         style={[
                           styles.payPill,
@@ -423,49 +575,15 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                   {itemList.map((i: any) => `${i.quantity}x ${i.name}`).join(', ')}
                 </Text>
 
-                <View style={styles.orderActions}>
-                  {st === 'pending' && (
-                    <React.Fragment>
-                      <TouchableOpacity
-                        style={styles.rejectBtn}
-                        onPress={() => handleOrderStatus(order, 'rejected', 'Rejected')}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={styles.rejectBtnText}>Decline</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.acceptBtn}
-                        onPress={() => handleOrderStatus(order, 'preparing', 'Preparing')}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={styles.actionBtnText}>Accept & Prepare</Text>
-                      </TouchableOpacity>
-                    </React.Fragment>
-                  )}
-                  {(st === 'preparing' || st === 'approved') && (
-                    <TouchableOpacity
-                      style={styles.readyBtn}
-                      onPress={() =>
-                        handleOrderStatus(
-                          order,
-                          'ready_for_pickup',
-                          'Ready for Pickup'
-                        )
-                      }
-                      activeOpacity={0.85}
-                    >
-                      <Ionicons name="checkmark-circle" size={16} color="#1F2937" />
-                      <Text style={styles.readyBtnText}>Ready for Pickup</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
+                <Text style={styles.tapHint}>Tap order to change status</Text>
+              </TouchableOpacity>
             );
           })
         ) : (
           <View style={styles.emptyCard}>
-            <Ionicons name="checkmark-done-circle-outline" size={28} color={UOG_THEME.green} />
-            <Text style={styles.emptyText}>All caught up! No pending orders right now.</Text>
+            <Text style={styles.emptyText}>
+              All caught up! No pending orders right now.
+            </Text>
           </View>
         )}
 
@@ -473,7 +591,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Quick Menu Stock</Text>
           <TouchableOpacity onPress={() => navigation?.navigate('SellerProducts')}>
-            <Text style={styles.sectionAction}>Manage All ›</Text>
+            <Text style={styles.sectionAction}>Manage All</Text>
           </TouchableOpacity>
         </View>
 
@@ -486,7 +604,9 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                   <Image source={{ uri: prod.imageUrl }} style={styles.stockThumb} />
                 ) : (
                   <View style={[styles.stockThumb, styles.stockThumbFallback]}>
-                    <Ionicons name="fast-food-outline" size={18} color={UOG_THEME.textMuted} />
+                    <Text style={styles.stockThumbLetter}>
+                      {prod.name?.[0]?.toUpperCase() || 'M'}
+                    </Text>
                   </View>
                 )}
                 <View style={{ flex: 1, paddingHorizontal: 10 }}>
@@ -511,7 +631,7 @@ const SellerDashboardScreen = ({ navigation }: any) => {
                 </View>
                 <Switch
                   value={prod.inStock}
-                  onValueChange={() => toggleProductStock(prod.id)}
+                  onValueChange={() => handleToggleStock(prod.id)}
                   trackColor={{ false: '#FECACA', true: '#86EFAC' }}
                   thumbColor={prod.inStock ? UOG_THEME.green : '#DC2626'}
                 />
@@ -520,6 +640,13 @@ const SellerDashboardScreen = ({ navigation }: any) => {
           ))}
         </View>
       </ScrollView>
+
+      {/* ─── Clickable Order Status Modal ─── */}
+      <SellerOrderStatusModal
+        order={selectedOrder}
+        onClose={() => setSelectedOrder(null)}
+        onSelectStatus={handleOrderStatus}
+      />
 
       {/* ─── Renew via Chapa Modal ─── */}
       <Modal
@@ -530,9 +657,6 @@ const SellerDashboardScreen = ({ navigation }: any) => {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <View style={styles.modalIconCircle}>
-              <Ionicons name="card" size={28} color={UOG_THEME.green} />
-            </View>
             <Text style={styles.modalTitle}>Renew Store Subscription</Text>
             <Text style={styles.modalBody}>
               Choose a Chapa / Telebirr plan for {activeSeller.businessName}:
@@ -593,15 +717,12 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: UOG_THEME.background },
   content: { padding: 16, gap: 14, paddingBottom: 28 },
   toastBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     backgroundColor: UOG_THEME.green,
     paddingHorizontal: 14,
     paddingVertical: 11,
     borderRadius: 14,
   },
-  toastText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  toastText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
 
   heroHeader: {
     backgroundColor: '#FFFFFF',
@@ -621,17 +742,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  storeLogoText: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
   heroTitleCol: { flex: 1 },
   nameBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   loungeName: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark, flexShrink: 1 },
+  verifiedTag: {
+    backgroundColor: UOG_THEME.greenLight,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  verifiedTagText: { fontSize: 10, fontWeight: '800', color: UOG_THEME.green },
   loungeMeta: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2 },
   heroMetaPills: { flexDirection: 'row', gap: 8, marginTop: 6 },
   miniPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     backgroundColor: UOG_THEME.background,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 8,
   },
@@ -659,11 +785,8 @@ const styles = StyleSheet.create({
   subOverline: { fontSize: 10, fontWeight: '800', color: UOG_THEME.gold, letterSpacing: 0.6 },
   subTitle: { fontSize: 13, fontWeight: '700', color: '#FFFFFF', marginTop: 4 },
   renewBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
     backgroundColor: UOG_THEME.gold,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 12,
   },
@@ -684,40 +807,18 @@ const styles = StyleSheet.create({
   kpiCard: {
     width: '48.3%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 14,
+    borderTopWidth: 3,
     shadowColor: '#000',
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 2,
   },
-  kpiIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  kpiValue: { fontSize: 19, fontWeight: '800', color: UOG_THEME.textDark },
+  kpiValue: { fontSize: 20, fontWeight: '800', color: UOG_THEME.textDark },
   kpiCurrency: { fontSize: 10, fontWeight: '700', color: UOG_THEME.textMuted },
   kpiFraction: { fontSize: 13, fontWeight: '600', color: UOG_THEME.textMuted },
-  kpiLabel: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 3, fontWeight: '600' },
-
-  quickRow: { flexDirection: 'row', gap: 10 },
-  quickBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    paddingVertical: 11,
-    borderWidth: 1,
-    borderColor: UOG_THEME.border,
-  },
-  quickText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.textDark },
+  kpiLabel: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 4, fontWeight: '600' },
 
   sectionHeader: {
     flexDirection: 'row',
@@ -732,7 +833,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 14,
-    gap: 8,
+    borderLeftWidth: 4,
+    gap: 7,
     shadowColor: '#000',
     shadowOpacity: 0.04,
     shadowRadius: 6,
@@ -744,42 +846,14 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
   },
-  orderBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
+  orderBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 4 },
   orderCode: { fontSize: 11, fontWeight: '800', color: UOG_THEME.textMuted },
   payPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
   payPillText: { fontSize: 10, fontWeight: '800' },
   orderCustomer: { fontSize: 14, fontWeight: '700', color: UOG_THEME.textDark },
   orderTotal: { fontSize: 15, fontWeight: '800', color: UOG_THEME.green },
   orderItems: { fontSize: 13, color: UOG_THEME.textMuted, lineHeight: 18 },
-  orderActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  rejectBtn: {
-    backgroundColor: '#FEE2E2',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
-  },
-  rejectBtnText: { fontSize: 13, fontWeight: '700', color: '#B91C1C' },
-  acceptBtn: {
-    flex: 1,
-    backgroundColor: UOG_THEME.green,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  actionBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
-  readyBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: UOG_THEME.gold,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 12,
-  },
-  readyBtnText: { fontSize: 13, fontWeight: '800', color: '#1F2937' },
+  tapHint: { fontSize: 11, fontWeight: '700', color: UOG_THEME.green, marginTop: 2 },
 
   stockCard: {
     backgroundColor: '#FFFFFF',
@@ -799,10 +873,11 @@ const styles = StyleSheet.create({
   },
   stockThumb: { width: 42, height: 42, borderRadius: 10 },
   stockThumbFallback: {
-    backgroundColor: UOG_THEME.background,
+    backgroundColor: UOG_THEME.greenLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  stockThumbLetter: { fontSize: 16, fontWeight: '800', color: UOG_THEME.green },
   stockName: { fontSize: 14, fontWeight: '700', color: UOG_THEME.textDark },
   stockMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   stockPrice: { fontSize: 12, fontWeight: '700', color: UOG_THEME.green },
@@ -814,7 +889,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 20,
     alignItems: 'center',
-    gap: 6,
   },
   emptyText: { fontSize: 13, color: UOG_THEME.textMuted, fontWeight: '600' },
 
@@ -833,15 +907,7 @@ const styles = StyleSheet.create({
     padding: 22,
     alignItems: 'center',
   },
-  modalIconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: UOG_THEME.greenLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark, marginTop: 10 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark },
   modalBody: {
     fontSize: 13,
     color: UOG_THEME.textMuted,

@@ -8,19 +8,15 @@ import {
   Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
 import { UOG_THEME } from '../../data/campusData';
 
-type EarningsFilter = 'All' | 'Settled' | 'Pending';
-
 const PLATFORM_FEE_RATE = 0.05;
 
 const SellerEarningsScreen = () => {
   const { activeSeller, campusOrders } = useApp();
-  const [filter, setFilter] = useState<EarningsFilter>('All');
   const [payoutModal, setPayoutModal] = useState(false);
   const [payoutNotice, setPayoutNotice] = useState<string | null>(null);
 
@@ -65,15 +61,6 @@ const SellerEarningsScreen = () => {
     };
   }, [validOrders]);
 
-  const filteredOrders = useMemo(() => {
-    return validOrders.filter((o) => {
-      const isSettled = String(o.status).toLowerCase() === 'delivered';
-      if (filter === 'Settled') return isSettled;
-      if (filter === 'Pending') return !isSettled;
-      return true;
-    });
-  }, [validOrders, filter]);
-
   const handleRequestPayout = () => {
     setPayoutModal(false);
     const phone = activeSeller?.payoutPhone || activeSeller?.phone || 'your account';
@@ -103,7 +90,6 @@ const SellerEarningsScreen = () => {
       >
         {payoutNotice ? (
           <View style={styles.noticeBanner}>
-            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
             <Text style={styles.noticeText}>{payoutNotice}</Text>
           </View>
         ) : null}
@@ -142,17 +128,13 @@ const SellerEarningsScreen = () => {
             onPress={() => setPayoutModal(true)}
             activeOpacity={0.88}
           >
-            <Ionicons name="cash-outline" size={17} color="#1F2937" />
             <Text style={styles.payoutBtnText}>Withdraw / Request Payout</Text>
           </TouchableOpacity>
         </View>
 
         {/* ─── Summary Cards ─── */}
         <View style={styles.summaryRow}>
-          <View style={styles.summaryCard}>
-            <View style={[styles.summaryIcon, { backgroundColor: UOG_THEME.openBg }]}>
-              <Ionicons name="checkmark-done" size={18} color={UOG_THEME.openText} />
-            </View>
+          <View style={[styles.summaryCard, { borderTopColor: UOG_THEME.green }]}>
             <PriceText
               amount={metrics.settledNet}
               style={styles.summaryVal}
@@ -161,10 +143,7 @@ const SellerEarningsScreen = () => {
             <Text style={styles.summaryLabel}>Settled (Delivered)</Text>
           </View>
 
-          <View style={styles.summaryCard}>
-            <View style={[styles.summaryIcon, { backgroundColor: UOG_THEME.goldLight }]}>
-              <Ionicons name="time-outline" size={18} color="#B45309" />
-            </View>
+          <View style={[styles.summaryCard, { borderTopColor: '#D97706' }]}>
             <PriceText
               amount={metrics.pendingNet}
               style={styles.summaryVal}
@@ -176,9 +155,6 @@ const SellerEarningsScreen = () => {
 
         {/* ─── Payout Destination Card ─── */}
         <View style={styles.methodCard}>
-          <View style={styles.methodIcon}>
-            <Ionicons name="phone-portrait-outline" size={20} color={UOG_THEME.green} />
-          </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.methodTitle}>Telebirr / Chapa Settlement</Text>
             <Text style={styles.methodSub}>
@@ -188,30 +164,14 @@ const SellerEarningsScreen = () => {
           </View>
         </View>
 
-        {/* ─── Ledger Filter Tabs ─── */}
+        {/* ─── Order Earnings Ledger ─── */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Order Earnings Ledger</Text>
-          <View style={styles.filterRow}>
-            {(['All', 'Settled', 'Pending'] as EarningsFilter[]).map((tab) => {
-              const active = filter === tab;
-              return (
-                <TouchableOpacity
-                  key={tab}
-                  style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setFilter(tab)}
-                >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                    {tab}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <Text style={styles.sectionCount}>{validOrders.length} orders</Text>
         </View>
 
-        {/* ─── Order Breakdown Rows ─── */}
-        {filteredOrders.length > 0 ? (
-          filteredOrders.map((order) => {
+        {validOrders.length > 0 ? (
+          validOrders.map((order) => {
             const gross = Number(order.totalAmount ?? order.total ?? 0);
             const net = gross * (1 - PLATFORM_FEE_RATE);
             const isSettled = String(order.status).toLowerCase() === 'delivered';
@@ -265,8 +225,10 @@ const SellerEarningsScreen = () => {
           })
         ) : (
           <View style={styles.emptyBox}>
-            <Ionicons name="wallet-outline" size={34} color={UOG_THEME.textMuted} />
-            <Text style={styles.emptyText}>No {filter.toLowerCase()} earnings yet.</Text>
+            <Text style={styles.emptyTitle}>No Earnings Yet</Text>
+            <Text style={styles.emptyText}>
+              Completed and active order earnings will appear here.
+            </Text>
           </View>
         )}
       </ScrollView>
@@ -280,9 +242,6 @@ const SellerEarningsScreen = () => {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <View style={styles.modalIcon}>
-              <Ionicons name="wallet" size={28} color={UOG_THEME.green} />
-            </View>
             <Text style={styles.modalTitle}>Request Telebirr Payout</Text>
             <Text style={styles.modalBody}>
               Transfer available balance (<PriceText amount={metrics.settledNet} style={styles.modalAmt} />) to{' '}
@@ -332,14 +291,11 @@ const styles = StyleSheet.create({
   feeTagText: { fontSize: 11, fontWeight: '800', color: UOG_THEME.green },
   content: { padding: 16, gap: 14, paddingBottom: 28 },
   noticeBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
     backgroundColor: UOG_THEME.green,
     padding: 12,
     borderRadius: 14,
   },
-  noticeText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  noticeText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
 
   heroCard: {
     backgroundColor: UOG_THEME.green,
@@ -365,12 +321,10 @@ const styles = StyleSheet.create({
   payoutBtn: {
     marginTop: 14,
     width: '100%',
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
     backgroundColor: UOG_THEME.gold,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: 12,
   },
   payoutBtnText: { fontSize: 14, fontWeight: '800', color: '#1F2937' },
@@ -379,29 +333,19 @@ const styles = StyleSheet.create({
   summaryCard: {
     flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 14,
+    borderTopWidth: 3,
     shadowColor: '#000',
     shadowOpacity: 0.04,
     shadowRadius: 6,
     elevation: 2,
   },
-  summaryIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  summaryVal: { fontSize: 17, fontWeight: '800', color: UOG_THEME.textDark },
+  summaryVal: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark },
   summaryCurrency: { fontSize: 10, fontWeight: '700', color: UOG_THEME.textMuted },
-  summaryLabel: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2, fontWeight: '600' },
+  summaryLabel: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 4, fontWeight: '600' },
 
   methodCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 14,
@@ -410,31 +354,17 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
-  methodIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: UOG_THEME.greenLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   methodTitle: { fontSize: 14, fontWeight: '700', color: UOG_THEME.textDark },
   methodSub: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2 },
 
-  sectionHeader: { gap: 10, marginTop: 2 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: UOG_THEME.textDark },
-  filterRow: { flexDirection: 'row', gap: 8 },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: UOG_THEME.border,
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
   },
-  chipActive: { backgroundColor: UOG_THEME.green, borderColor: UOG_THEME.green },
-  chipText: { fontSize: 12, fontWeight: '700', color: UOG_THEME.textDark },
-  chipTextActive: { color: '#FFFFFF' },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: UOG_THEME.textDark },
+  sectionCount: { fontSize: 12, fontWeight: '700', color: UOG_THEME.textMuted },
 
   ledgerCard: {
     flexDirection: 'row',
@@ -463,9 +393,10 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 28,
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  emptyText: { fontSize: 13, color: UOG_THEME.textMuted },
+  emptyTitle: { fontSize: 15, fontWeight: '800', color: UOG_THEME.textDark },
+  emptyText: { fontSize: 13, color: UOG_THEME.textMuted, textAlign: 'center' },
 
   modalBackdrop: {
     flex: 1,
@@ -482,15 +413,7 @@ const styles = StyleSheet.create({
     padding: 22,
     alignItems: 'center',
   },
-  modalIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    backgroundColor: UOG_THEME.greenLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark, marginTop: 10 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: UOG_THEME.textDark },
   modalBody: {
     fontSize: 13,
     color: UOG_THEME.textMuted,

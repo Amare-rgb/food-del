@@ -11,7 +11,6 @@ import {
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../../context/AppContext';
 import PriceText from '../../components/PriceText';
@@ -114,7 +113,6 @@ const SellerAccountScreen: React.FC = () => {
             style={[styles.logoutBtn, { marginTop: 14 }]}
             onPress={() => logout()}
           >
-            <Ionicons name="log-out-outline" size={18} color="#DC2626" />
             <Text style={styles.logoutBtnText}>Sign Out</Text>
           </TouchableOpacity>
         </View>
@@ -127,7 +125,6 @@ const SellerAccountScreen: React.FC = () => {
       <View style={styles.topHeader}>
         <Text style={styles.topTitle}>Store Account</Text>
         <TouchableOpacity style={styles.editTopBtn} onPress={openEditModal}>
-          <Ionicons name="create-outline" size={16} color={UOG_THEME.green} />
           <Text style={styles.editTopText}>Edit Store</Text>
         </TouchableOpacity>
       </View>
@@ -142,7 +139,9 @@ const SellerAccountScreen: React.FC = () => {
             <Image source={{ uri: activeSeller.imageUrl }} style={styles.avatarImg} />
           ) : (
             <View style={styles.avatar}>
-              <Ionicons name="storefront" size={26} color="#FFFFFF" />
+              <Text style={styles.avatarLetter}>
+                {storeName?.[0]?.toUpperCase() || 'S'}
+              </Text>
             </View>
           )}
           <View style={{ flex: 1, marginLeft: 14 }}>
@@ -151,7 +150,9 @@ const SellerAccountScreen: React.FC = () => {
                 {storeName}
               </Text>
               {activeSeller.isApproved && (
-                <Ionicons name="checkmark-circle" size={16} color={UOG_THEME.green} />
+                <View style={styles.verifiedTag}>
+                  <Text style={styles.verifiedText}>Verified</Text>
+                </View>
               )}
             </View>
             <Text style={styles.storeMeta}>
@@ -174,9 +175,8 @@ const SellerAccountScreen: React.FC = () => {
                 </Text>
               </View>
               <View style={styles.ratingPill}>
-                <Ionicons name="star" size={12} color={UOG_THEME.amber} />
                 <Text style={styles.ratingText}>
-                  {(activeSeller.rating ?? 4.8).toFixed(1)}
+                  Rating {(activeSeller.rating ?? 4.8).toFixed(1)}
                 </Text>
               </View>
             </View>
@@ -255,11 +255,6 @@ const SellerAccountScreen: React.FC = () => {
                 { backgroundColor: sub.active ? UOG_THEME.goldLight : '#FEE2E2' },
               ]}
             >
-              <Ionicons
-                name={sub.active ? 'checkmark-circle' : 'alert-circle'}
-                size={16}
-                color={sub.active ? '#B45309' : '#B91C1C'}
-              />
               <Text
                 style={[
                   styles.subBadgeText,
@@ -285,7 +280,6 @@ const SellerAccountScreen: React.FC = () => {
           activeOpacity={0.85}
           onPress={() => setIsCustomerView(true)}
         >
-          <Ionicons name="swap-horizontal" size={20} color="#1F2937" />
           <Text style={styles.switchBtnText}>Switch to Customer View</Text>
         </TouchableOpacity>
 
@@ -294,7 +288,6 @@ const SellerAccountScreen: React.FC = () => {
           activeOpacity={0.85}
           onPress={() => setSignOutModal(true)}
         >
-          <Ionicons name="log-out-outline" size={20} color="#DC2626" />
           <Text style={styles.logoutBtnText}>Sign Out</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -496,11 +489,8 @@ const styles = StyleSheet.create({
   },
   topTitle: { fontSize: 20, fontWeight: '800', color: UOG_THEME.textDark },
   editTopBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
     backgroundColor: UOG_THEME.greenLight,
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
   },
@@ -526,18 +516,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  avatarLetter: { fontSize: 22, fontWeight: '800', color: '#FFFFFF' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   storeName: { fontSize: 17, fontWeight: '800', color: UOG_THEME.textDark, flexShrink: 1 },
+  verifiedTag: {
+    backgroundColor: UOG_THEME.greenLight,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  verifiedText: { fontSize: 10, fontWeight: '800', color: UOG_THEME.green },
   storeMeta: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 2 },
   pillsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
   statusBadge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   statusText: { fontSize: 11, fontWeight: '700' },
   ratingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
     backgroundColor: UOG_THEME.background,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 999,
   },
@@ -563,9 +558,6 @@ const styles = StyleSheet.create({
 
   subRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   subBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 10,
@@ -582,20 +574,16 @@ const styles = StyleSheet.create({
   expiryHint: { fontSize: 12, color: UOG_THEME.textMuted, marginTop: 8 },
 
   switchBtn: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
     backgroundColor: UOG_THEME.gold,
     paddingVertical: 14,
     borderRadius: 16,
   },
   switchBtnText: { fontSize: 15, fontWeight: '800', color: '#1F2937' },
   logoutBtn: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#FECACA',

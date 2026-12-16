@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../context/AppContext';
@@ -11,6 +12,7 @@ import SellerDashboardScreen from '../screens/seller/SellerDashboardScreen';
 import SellerOrdersScreen from '../screens/seller/SellerOrdersScreen';
 import SellerEarningsScreen from '../screens/seller/SellerEarningsScreen';
 import SellerProductsScreen from '../screens/seller/SellerProductsScreen';
+import SellerUsersScreen from '../screens/seller/SellerUsersScreen';
 import SellerAccountScreen from '../screens/seller/SellerAccountScreen';
 import SellerAddEditProduct from '../screens/seller/SellerAddEditProduct';
 
@@ -23,6 +25,7 @@ export type SellerTabParamList = {
   SellerOrders: undefined;
   SellerEarnings: undefined;
   SellerProducts: undefined;
+  SellerUsers: undefined;
   SellerAccount: undefined;
 };
 
@@ -42,11 +45,14 @@ const TAB_ICONS: Record<
   SellerOrders: { active: 'bag-handle', inactive: 'bag-handle-outline' },
   SellerEarnings: { active: 'wallet', inactive: 'wallet-outline' },
   SellerProducts: { active: 'pricetags', inactive: 'pricetags-outline' },
+  SellerUsers: { active: 'people', inactive: 'people-outline' },
   SellerAccount: { active: 'person-circle', inactive: 'person-circle-outline' },
 };
 
 const SellerTabs: React.FC = () => {
   const { activeSeller, campusOrders } = useApp();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 10);
 
   const pendingOrdersCount = activeSeller
     ? campusOrders.filter((o) => {
@@ -63,20 +69,28 @@ const SellerTabs: React.FC = () => {
         headerShown: false,
         tabBarActiveTintColor: UOG_GREEN,
         tabBarInactiveTintColor: TEXT_MUTED,
-        tabBarStyle: styles.tabBar,
+        tabBarAllowFontScaling: false,
+        tabBarStyle: [
+          styles.tabBar,
+          {
+            height: 60 + bottomInset,
+            paddingBottom: bottomInset,
+          },
+        ],
         tabBarItemStyle: styles.tabItem,
+        tabBarIconStyle: styles.tabIconBox,
         tabBarLabelStyle: styles.tabLabel,
         tabBarBadge:
           route.name === 'SellerOrders' && pendingOrdersCount > 0
             ? pendingOrdersCount
             : undefined,
         tabBarBadgeStyle: styles.tabBadge,
-        tabBarIcon: ({ color, size, focused }) => {
+        tabBarIcon: ({ color, focused }) => {
           const iconPair = TAB_ICONS[route.name as keyof SellerTabParamList];
           const iconName = focused ? iconPair.active : iconPair.inactive;
           return (
             <View style={[styles.iconPill, focused && styles.iconPillActive]}>
-              <Ionicons name={iconName} size={size - 1} color={color} />
+              <Ionicons name={iconName} size={20} color={color} />
             </View>
           );
         },
@@ -85,7 +99,7 @@ const SellerTabs: React.FC = () => {
       <Tab.Screen
         name="SellerDashboard"
         component={SellerDashboardScreen}
-        options={{ title: 'Dashboard' }}
+        options={{ title: 'Overview' }}
       />
       <Tab.Screen
         name="SellerOrders"
@@ -100,7 +114,12 @@ const SellerTabs: React.FC = () => {
       <Tab.Screen
         name="SellerProducts"
         component={SellerProductsScreen}
-        options={{ title: 'Menu' }}
+        options={{ title: 'Product' }}
+      />
+      <Tab.Screen
+        name="SellerUsers"
+        component={SellerUsersScreen}
+        options={{ title: 'Users' }}
       />
       <Tab.Screen
         name="SellerAccount"
@@ -122,14 +141,13 @@ const SellerTabNavigator: React.FC = () => {
 
 const styles = StyleSheet.create({
   tabBar: {
-    height: 70,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingTop: 6,
+    paddingHorizontal: 4,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E5E7EB',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
     shadowColor: '#000',
     shadowOpacity: 0.07,
     shadowRadius: 10,
@@ -138,22 +156,32 @@ const styles = StyleSheet.create({
   },
   tabItem: {
     paddingVertical: 2,
+    justifyContent: 'center',
+  },
+  tabIconBox: {
+    width: 42,
+    height: 28,
+    marginBottom: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabLabel: {
     fontSize: 10,
     fontWeight: '700',
-    marginTop: 2,
+    includeFontPadding: false,
   },
   tabBadge: {
     backgroundColor: '#D97706',
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800',
   },
   iconPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
+    width: 38,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   iconPillActive: {
     backgroundColor: UOG_GREEN_TINT,
