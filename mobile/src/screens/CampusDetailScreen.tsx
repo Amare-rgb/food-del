@@ -13,8 +13,9 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useApp } from '../context/AppContext';
 import {
-  UOG_CAMPUSES,
   UOG_THEME,
+  campusMatches,
+  getCampusCards,
   isLoungeCategory,
   isSellerVisible,
   isShopCategory,
@@ -24,12 +25,16 @@ import CustomerBottomBar from '../components/CustomerBottomBar';
 import type { SellerProfile } from '../types/types';
 
 const CampusDetailScreen = ({ route, navigation }: any) => {
-  const { sellers } = useApp();
+  const { sellers, campuses } = useApp();
   const targetCampus: string = route?.params?.campus || 'Tewodros';
 
+  const campusCards = useMemo(
+    () => getCampusCards(sellers, campuses),
+    [sellers, campuses]
+  );
   const campusMeta = useMemo(
-    () => UOG_CAMPUSES.find((c) => c.id === targetCampus) || UOG_CAMPUSES[0],
-    [targetCampus]
+    () => campusCards.find((c) => campusMatches(c.id, targetCampus)) || campusCards[0],
+    [campusCards, targetCampus]
   );
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -37,7 +42,7 @@ const CampusDetailScreen = ({ route, navigation }: any) => {
   const campusSellers = useMemo<SellerProfile[]>(() => {
     const q = searchQuery.trim().toLowerCase();
     return sellers.filter((s) => {
-      if (s.campus !== campusMeta.id || !isSellerVisible(s)) return false;
+      if (!campusMatches(s.campus, campusMeta.id) || !isSellerVisible(s)) return false;
       if (!q) return true;
       return (
         s.businessName.toLowerCase().includes(q) ||

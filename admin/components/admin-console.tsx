@@ -3,7 +3,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { API_URL, apiRequest, unwrapList, unwrapObject } from "@/lib/api";
-import type { AdminUser, DeliveryRegion, Food, Order, OrderStats, OrderStatus, Seller, UserRole } from "@/lib/types";
+import type { AdminUser, Campus, DeliveryRegion, Food, Order, OrderStats, OrderStatus, Seller, UserRole } from "@/lib/types";
 import {
   ErrorBanner,
   LoginResponse,
@@ -13,13 +13,13 @@ import {
   emptyStats,
   errorText,
 } from "./admin-ui";
-import { DeliveryRegionsSection, FoodsSection, OrdersSection, Overview, SellersSection, SettingsSection, UsersSection } from "./admin-sections";
+import { CampusesSection, DeliveryRegionsSection, FoodsSection, OrdersSection, Overview, SellersSection, SettingsSection, UsersSection } from "./admin-sections";
 import { type AdminNotification } from "./admin-notifications";
 import AdminLogin from "./admin-login";
 import AdminSidebar from "./admin-sidebar";
 import AdminHeader from "./admin-header";
 import AdminModalHost, { type ModalKind } from "./admin-modal-host";
-import { diffOrders, mergeNotifications } from "./admin-helpers";
+import { diffOrders, mergeNotifications, uploadImageFile } from "./admin-helpers";
 
 const TOKEN_KEY = "food-del-admin-token";
 
@@ -31,6 +31,7 @@ export default function AdminConsole() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [foods, setFoods] = useState<Food[]>([]);
   const [sellers, setSellers] = useState<Seller[]>([]);
+  const [campuses, setCampuses] = useState<Campus[]>([]);
   const [deliveryRegions, setDeliveryRegions] = useState<DeliveryRegion[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
@@ -50,13 +51,14 @@ export default function AdminConsole() {
   const previousOrderStatuses = useRef<Map<string, string> | null>(null);
 
   const refreshData = useCallback(async (authToken: string) => {
-    const [statsRes, ordersRes, foodsRes, usersRes, sellersRes, regionsRes] = await Promise.all([
+    const [statsRes, ordersRes, foodsRes, usersRes, sellersRes, regionsRes, campusesRes] = await Promise.all([
       apiRequest<{ data: OrderStats }>("/orders/stats", authToken),
       apiRequest<unknown>("/orders/all", authToken),
       apiRequest<unknown>("/foods/all", authToken),
       apiRequest<unknown>("/auth/users", authToken),
       apiRequest<unknown>("/sellers/all", authToken),
       apiRequest<unknown>("/delivery-regions/all", authToken),
+      apiRequest<unknown>("/campuses/all", authToken),
     ]);
     setStats(unwrapObject<OrderStats>(statsRes, "order stats"));
     const nextOrders = unwrapList<Order>(ordersRes, "orders");
@@ -68,6 +70,7 @@ export default function AdminConsole() {
     setUsers(unwrapList<AdminUser>(usersRes, "users"));
     setSellers(unwrapList<Seller>(sellersRes, "sellers"));
     setDeliveryRegions(unwrapList<DeliveryRegion>(regionsRes, "delivery regions"));
+    setCampuses(unwrapList<Campus>(campusesRes, "campuses"));
   }, []);
 
   const clearSession = useCallback(() => {
@@ -442,6 +445,45 @@ export default function AdminConsole() {
                 void runAction(
                   () => apiRequest(`/auth/users/${user.id}`, token, { method: "DELETE" }),
                   `${user.name} was deleted.`
+                );
+              }}
+            />
+          )}
+
+          {section === "Campuses" && (
+            <CampusesSection
+              campuses={campuses}
+              sellers={sellers}
+              search={search}
+              setSearch={setSearch}
+              onSave={(data, imageFile, campusId) =>
+                runAction(async () => {
+                  const uploadedImage = imageFile
+                    ? await uploadImageFile(imageFile, token)
+                    : undefined;
+                  await apiRequest(campusId ? `/campuses/${campusId}` : "/campuses", token, {
+                    method: campusId ? "PATCH" : "POST",
+                    body: JSON.stringify({
+                      ...data,
+                      ...(uploadedImage ? { imageUrl: uploadedImage } : {}),
+                    }),
+                  });
+                }, campusId ? "Campus updated." : "Campus created.")
+              }
+              onToggleActive={(campus) =>
+                runAction(
+                  () => apiRequest(`/campuses/${campus.id}`, token, {
+                    method: "PATCH",
+                    body: JSON.stringify({ isActive: !campus.isActive }),
+                  }),
+                  `${campus.name} ${campus.isActive ? "hidden from the app" : "published to the app"}.`
+                )
+              }
+              onDelete={(campus) => {
+                if (!window.confirm(`Permanently delete campus "${campus.name}"?`)) return;
+                void runAction(
+                  () => apiRequest(`/campuses/${campus.id}`, token, { method: "DELETE" }),
+                  `${campus.name} was deleted.`
                 );
               }}
             />

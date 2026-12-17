@@ -18,8 +18,9 @@ import { useFocusEffect } from '@react-navigation/native';
 
 import { useApp } from '../context/AppContext';
 import {
-  UOG_CAMPUSES,
   UOG_THEME,
+  campusMatches,
+  getCampusCards,
   isLoungeCategory,
   isSellerVisible,
   isShopCategory,
@@ -79,6 +80,7 @@ const HomeScreen = ({ navigation }: any) => {
     setCampus,
     sellers,
     products,
+    campuses,
   } = useApp();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -88,6 +90,11 @@ const HomeScreen = ({ navigation }: any) => {
   const visibleSellers = useMemo<SellerProfile[]>(
     () => sellers.filter((s) => isSellerVisible(s)),
     [sellers]
+  );
+
+  const campusCards = useMemo<CampusCardMeta[]>(
+    () => getCampusCards(visibleSellers, campuses),
+    [visibleSellers, campuses]
   );
 
   useFocusEffect(
@@ -106,16 +113,18 @@ const HomeScreen = ({ navigation }: any) => {
 
   const campusStats = useMemo(() => {
     const map: Record<string, { lounges: number; shops: number }> = {};
-    for (const c of UOG_CAMPUSES) {
+    for (const c of campusCards) {
       map[c.id] = { lounges: 0, shops: 0 };
     }
     for (const s of visibleSellers) {
-      if (!map[s.campus]) continue;
-      if (isLoungeCategory(s.category)) map[s.campus].lounges += 1;
-      else if (isShopCategory(s.category)) map[s.campus].shops += 1;
+      const card = campusCards.find((c) => campusMatches(s.campus, c.id));
+      if (!card) continue;
+      if (!map[card.id]) map[card.id] = { lounges: 0, shops: 0 };
+      if (isLoungeCategory(s.category)) map[card.id].lounges += 1;
+      else if (isShopCategory(s.category)) map[card.id].shops += 1;
     }
     return map;
-  }, [visibleSellers]);
+  }, [visibleSellers, campusCards]);
 
   const sellerById = useMemo(() => {
     const map = new Map<string, SellerProfile>();
@@ -127,14 +136,14 @@ const HomeScreen = ({ navigation }: any) => {
   const isSearching = query.length > 0;
 
   const filteredCampuses = useMemo<CampusCardMeta[]>(() => {
-    if (!query) return UOG_CAMPUSES;
-    return UOG_CAMPUSES.filter(
+    if (!query) return campusCards;
+    return campusCards.filter(
       (c) =>
         c.name.toLowerCase().includes(query) ||
         c.label.toLowerCase().includes(query) ||
         c.subtitle.toLowerCase().includes(query)
     );
-  }, [query]);
+  }, [query, campusCards]);
 
   const matchingSellers = useMemo<SellerProfile[]>(() => {
     if (!query) return [];

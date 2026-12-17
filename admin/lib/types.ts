@@ -83,6 +83,17 @@ export interface Seller {
   deliveryFee?: number;
 }
 
+export interface Campus {
+  id: string;
+  name: string;
+  subtitle?: string | null;
+  imageUrl?: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface DeliveryRegion {
   id: string;
   sellerId: string;

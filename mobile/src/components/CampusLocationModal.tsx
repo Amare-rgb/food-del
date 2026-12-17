@@ -9,7 +9,8 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { UOG_CAMPUSES, UOG_THEME } from '../data/campusData';
+import { useApp } from '../context/AppContext';
+import { getCampusCards, UOG_THEME } from '../data/campusData';
 import type { UoGCampus } from '../types/types';
 
 interface Props {
@@ -29,6 +30,8 @@ const CampusLocationModal: React.FC<Props> = ({
   currentRoom,
   onSave,
 }) => {
+  const { sellers, campuses } = useApp();
+  const campusOptions = getCampusCards(sellers, campuses);
   const [selectedCampus, setSelectedCampus] = useState<string>(currentCampus || 'Tewodros');
   const [block, setBlock] = useState(currentBlock || '');
   const [room, setRoom] = useState(currentRoom || '');
@@ -59,7 +62,7 @@ const CampusLocationModal: React.FC<Props> = ({
 
           <ScrollView showsVerticalScrollIndicator={false}>
             <Text style={styles.label}>Campus</Text>
-            {UOG_CAMPUSES.map((c) => {
+            {campusOptions.map((c) => {
               const active = selectedCampus === c.id;
               return (
                 <TouchableOpacity

@@ -62,10 +62,16 @@ export function SellerModal({
             </select>
           </Field>
           <Field label="Campus">
-            <select className={inputClass} name="campus" required defaultValue="">
-              <option value="" disabled>Select campus</option>
-              {CAMPUSES.map((item) => <option key={item}>{item}</option>)}
-            </select>
+            <input
+              className={inputClass}
+              name="campus"
+              list="campus-options"
+              placeholder="Select or type a new campus"
+              required
+            />
+            <datalist id="campus-options">
+              {CAMPUSES.map((item) => <option key={item} value={item} />)}
+            </datalist>
           </Field>
           <Field label="Payout phone"><input className={inputClass} name="payoutPhone" type="tel" placeholder="Optional; defaults to business phone" /></Field>
           <Field label="Default fallback delivery fee (ETB)"><input className={inputClass} name="deliveryFee" type="number" min="0" defaultValue="15" /></Field>

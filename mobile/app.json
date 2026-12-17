@@ -6,12 +6,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "fooddel",
-    "icon": "./src/public/logo.jpeg",
-    "splash": {
-      "image": "./src/public/logo.jpeg",
-      "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
-    },
+    "icon": "./src/public/logo.png",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.fooddel.app",
@@ -23,9 +18,8 @@
       }
     },
     "android": {
-      "usesCleartextTraffic": false,
       "adaptiveIcon": {
-        "foregroundImage": "./src/public/logo.jpeg",
+        "foregroundImage": "./src/public/logo.png",
         "backgroundColor": "#E6F4FE"
       },
       "package": "com.fooddel.app",
@@ -43,7 +37,7 @@
       ]
     },
     "web": {
-      "favicon": "./src/public/logo.jpeg",
+      "favicon": "./src/public/logo.png",
       "bundler": "metro"
     },
     "plugins": [
@@ -63,7 +57,8 @@
           "photosPermission": "Allow Food Delivery to access your photos to upload food images.",
           "savePhotosPermission": "Allow Food Delivery to save photos."
         }
-      ]
+      ],
+      "expo-router"
     ],
     "extra": {
       "apiUrl": {},

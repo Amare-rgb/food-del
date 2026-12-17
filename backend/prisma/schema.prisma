@@ -50,8 +50,8 @@ enum SubscriptionPlan {
 model Category {
   id        String   @id @default(uuid())
   name      String   @unique
-  icon      String?  // emoji or icon name
-  imageUrl  String?  // optional category banner (Cloudinary URL)
+  icon      String? // emoji or icon name
+  imageUrl  String? // optional category banner (Cloudinary URL)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -59,6 +59,24 @@ model Category {
 
   @@index([name])
   @@map("categories")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Campus (UoG campuses shown on the mobile home screen)
+// ─────────────────────────────────────────────────────────────
+
+model Campus {
+  id        String   @id @default(uuid())
+  name      String   @unique // canonical campus name, e.g. "Tewodros" — matches SellerProfile.campus
+  subtitle  String? // short description shown under the campus name
+  imageUrl  String? // campus card banner (Cloudinary URL)
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@map("campuses")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -72,7 +90,7 @@ model User {
   password         String
   phone            String?
   role             Role     @default(customer)
-  avatarUrl        String?  // ✅ renamed from `avatar` — Cloudinary URL
+  avatarUrl        String? // ✅ renamed from `avatar` — Cloudinary URL
   fcmToken         String?  @unique // ✅ unique — prevents cross-device push leaks
   campus           String?
   dormBlock        String?
@@ -97,28 +115,28 @@ model User {
 // ─────────────────────────────────────────────────────────────
 
 model SellerProfile {
-  id                 String   @id @default(uuid())
-  userId             String   @unique
+  id                 String           @id @default(uuid())
+  userId             String           @unique
   ownerName          String?
   businessName       String
   category           String
   campus             String
   landmark           String?
-  operatingHours     String?  @default("07:30 AM - 09:30 PM")
+  operatingHours     String?          @default("07:30 AM - 09:30 PM")
   phone              String
   payoutPhone        String?
   description        String?
   imageUrl           String?
   bannerUrl          String?
-  rating             Float    @default(5.0)
-  deliveryTime       String   @default("15-20 mins")
-  deliveryFee        Float    @default(15)
-  isOpen             Boolean  @default(true)
-  isApproved         Boolean  @default(true)
+  rating             Float            @default(5.0)
+  deliveryTime       String           @default("15-20 mins")
+  deliveryFee        Float            @default(15)
+  isOpen             Boolean          @default(true)
+  isApproved         Boolean          @default(true)
   subscriptionPlan   SubscriptionPlan @default(Monthly)
   subscriptionExpiry DateTime
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
 
   user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   menuItems       MenuItem[]
@@ -135,12 +153,12 @@ model SellerProfile {
 // ─────────────────────────────────────────────────────────────
 
 model MenuItem {
-  id            String   @id @default(uuid())
+  id            String  @id @default(uuid())
   name          String
   description   String?
   price         Float
-  imageUrl      String?  // ✅ renamed from `image` — Cloudinary URL
-  imagePublicId String?  // ✅ Cloudinary public_id (for deletion)
+  imageUrl      String? // ✅ renamed from `image` — Cloudinary URL
+  imagePublicId String? // ✅ Cloudinary public_id (for deletion)
 
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
@@ -182,21 +200,21 @@ model Order {
   deliveryLat      Float
   deliveryLng      Float
   deliveryAddr     String?
-  items            Json        // keep for v1 (migrate to OrderItem later)
+  items            Json // keep for v1 (migrate to OrderItem later)
 
-  paymentMethod String?   @default("cash")    // "cash" | "chapa"
+  paymentMethod String?   @default("cash") // "cash" | "chapa"
   paymentStatus String?   @default("pending") // "pending" | "paid" | "failed"
-  txRef         String?   @unique             // Chapa transaction reference
-  paidAt        DateTime?                     // when payment confirmed
+  txRef         String?   @unique // Chapa transaction reference
+  paidAt        DateTime? // when payment confirmed
   notes         String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  customer        User               @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Cascade)
-  courier         User?              @relation("CourierOrders",  fields: [courierId],  references: [id], onDelete: SetNull)
-  seller          SellerProfile?     @relation(fields: [sellerId],   references: [id], onDelete: SetNull)
-  deliveryRegion  DeliveryRegion?    @relation(fields: [deliveryRegionId], references: [id], onDelete: SetNull)
+  customer        User              @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: Cascade)
+  courier         User?             @relation("CourierOrders", fields: [courierId], references: [id], onDelete: SetNull)
+  seller          SellerProfile?    @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  deliveryRegion  DeliveryRegion?   @relation(fields: [deliveryRegionId], references: [id], onDelete: SetNull)
   locationHistory LocationHistory[]
   orderItems      OrderItem[]
 
@@ -237,11 +255,11 @@ model OrderItem {
   orderId    String
   menuItemId String
   quantity   Int
-  price      Float   // price at order time (snapshot)
-  name       String  // name snapshot
+  price      Float // price at order time (snapshot)
+  name       String // name snapshot
   imageUrl   String? // image snapshot
 
-  order    Order    @relation(fields: [orderId],    references: [id], onDelete: Cascade)
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
@@ -284,7 +302,7 @@ model LocationHistory {
   createdAt DateTime @default(now())
 
   courier User   @relation(fields: [courierId], references: [id], onDelete: Cascade)
-  order   Order? @relation(fields: [orderId],   references: [id], onDelete: SetNull)
+  order   Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
   @@index([courierId, createdAt])
   @@index([orderId, createdAt])

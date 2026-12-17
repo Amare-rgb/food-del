@@ -14,6 +14,7 @@ const authRoutes = require("./src/routes/auth.routes");
 const orderRoutes = require("./src/routes/orders.routes");
 const gpsRoutes = require("./src/routes/gps.routes");
 const categoryRoutes = require("./src/routes/category.routes");
+const campusRoutes = require("./src/routes/campus.routes");
 const foodRoutes = require("./src/routes/food.routes");
 const sellerRoutes = require("./src/routes/seller.routes");
 const deliveryRegionRoutes = require("./src/routes/delivery-region.routes");
@@ -67,6 +68,7 @@ app.get("/", (_req, res) => {
       auth: "/api/auth",
       orders: "/api/orders",
       categories: "/api/categories",
+      campuses: "/api/campuses",
       foods: "/api/foods",
       gps: "/api/gps",
       payments: "/api/payments",
@@ -95,6 +97,9 @@ console.log("   ✅ /api/gps");
 
 app.use("/api/categories", categoryRoutes);
 console.log("   ✅ /api/categories");
+
+app.use("/api/campuses", campusRoutes);
+console.log("   ✅ /api/campuses");
 
 app.use("/api/foods", foodRoutes);
 console.log("   ✅ /api/foods");

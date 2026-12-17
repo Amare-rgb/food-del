@@ -26,6 +26,18 @@ export type Role =
   | 'courier'
   | 'admin';
 
+// ─── Campus (admin-managed campus cards on the home screen) ───
+export interface Campus {
+  id: string;
+  name: string;
+  subtitle?: string | null;
+  imageUrl?: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 // ─── Seller Profile ───
 export interface SellerProfile {
   id: string;

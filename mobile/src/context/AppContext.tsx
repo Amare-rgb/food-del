@@ -15,6 +15,7 @@ import {
   PaymentMethod,
 } from '../services/order.service';
 import type {
+  Campus,
   Order as CampusOrder,
   Product,
   Role as AppRole,
@@ -130,6 +131,7 @@ interface AppContextType {
 
   sellers: SellerProfile[];
   products: Product[];
+  campuses: Campus[];
   campusOrders: CampusOrder[];
   activeSeller: SellerProfile | null;
   updateSellerProfile: (sellerId: string, patch: Partial<SellerProfile>) => Promise<void>;
@@ -183,6 +185,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [dormRoom, setDormRoom] = useState('');
   const [sellers, setSellers] = useState<SellerProfile[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [campuses, setCampuses] = useState<Campus[]>([]);
   const [campusOrders, setCampusOrders] = useState<CampusOrder[]>([]);
 
   const loadRoleData = useCallback(async (targetUser: User | null) => {
@@ -243,17 +246,19 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const refreshCatalog = useCallback(async (targetUser: User | null = user) => {
     setCatalogLoading(true);
     try {
-      const [sellersRes, foodsRes] = await Promise.all([
+      const [sellersRes, foodsRes, campusesRes] = await Promise.all([
         sellerService.listPublic(),
         targetUser?.role === 'seller'
           ? sellerService.getMyProducts()
           : api.get('/foods').then((r) => r.data),
+        api.get('/campuses').then((r) => r.data).catch(() => []),
       ]);
 
       if (!Array.isArray(sellersRes?.data)) {
         throw new Error('The sellers API returned an invalid response.');
       }
       setSellers(sellersRes.data);
+      setCampuses(Array.isArray(campusesRes) ? campusesRes : campusesRes?.data || []);
       if (Array.isArray(foodsRes)) {
         setProducts(foodsRes.map(normalizeProduct));
       } else if (Array.isArray(foodsRes?.data)) {
@@ -671,6 +676,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         refreshOrders,
         sellers,
         products,
+        campuses,
         campusOrders,
         activeSeller,
         updateSellerProfile,

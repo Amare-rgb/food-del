@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
-import type { AdminUser, DeliveryRegion, Food, Order, OrderStats, OrderStatus, Seller, UserRole } from "@/lib/types";
+import type { AdminUser, Campus, DeliveryRegion, Food, Order, OrderStats, OrderStatus, Seller, UserRole } from "@/lib/types";
 import { EmptyState, Field, Modal, ORDER_STATUSES, SearchBox, StatusBadge, TableFrame, USER_ROLES, formatDate, formatMoney, humanize, inputClass } from "./admin-ui";
 
 type UserResponse = { user: AdminUser };
@@ -996,6 +996,208 @@ export function DeliveryRegionsSection({
             </div>
           </form>
         </Modal>
+      )}
+    </>
+  );
+}
+
+function CampusFormModal({
+  campus,
+  busy,
+  onClose,
+  onSave,
+}: {
+  campus: Campus | null;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (
+    data: Record<string, string | number | boolean>,
+    imageFile: File | null
+  ) => Promise<void>;
+}) {
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const oversized = Boolean(imageFile && imageFile.size > 10 * 1024 * 1024);
+
+  return (
+    <Modal title={campus ? `Edit ${campus.name}` : "Add campus"} onClose={onClose}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          void onSave({
+            name: String(form.get("name") || "").trim(),
+            subtitle: String(form.get("subtitle") || "").trim(),
+            imageUrl: String(form.get("imageUrl") || "").trim(),
+            sortOrder: Number(form.get("sortOrder") || 0),
+            isActive: form.get("isActive") === "on",
+          }, imageFile);
+        }}
+        className="space-y-4"
+      >
+        <p className="text-sm leading-6 text-slate-500">
+          Campuses appear as cards on the mobile app home screen. The name must match the campus
+          sellers and students use (e.g. Tewodros, Maraki, Atse Fasil, GC).
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Campus name">
+            <input className={inputClass} name="name" defaultValue={campus?.name || ""} minLength={2} maxLength={80} required />
+          </Field>
+          <Field label="Display order">
+            <input className={inputClass} name="sortOrder" type="number" defaultValue={campus?.sortOrder ?? 0} />
+          </Field>
+        </div>
+        <Field label="Subtitle (shown under the name)">
+          <input
+            className={inputClass}
+            name="subtitle"
+            defaultValue={campus?.subtitle || ""}
+            placeholder="e.g. Main Science & Humanities"
+            maxLength={120}
+          />
+        </Field>
+        <Field label="Campus image URL (optional)">
+          <input
+            className={inputClass}
+            name="imageUrl"
+            type="url"
+            defaultValue={campus?.imageUrl || ""}
+            placeholder="Or upload an image below"
+          />
+        </Field>
+        <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-center text-sm font-semibold text-slate-600 transition hover:border-brand-500 hover:bg-brand-50">
+          <span>{imageFile ? imageFile.name : "Upload campus image"}</span>
+          <span className="text-xs font-normal text-slate-400">PNG, JPG or WebP · max 10 MB</span>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="sr-only"
+            onChange={(event) => setImageFile(event.target.files?.[0] || null)}
+          />
+        </label>
+        {oversized && <p className="text-sm text-rose-700">The image must be 10 MB or smaller.</p>}
+        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <input type="checkbox" name="isActive" defaultChecked={campus ? campus.isActive : true} className="h-4 w-4 accent-brand-600" />
+          Show this campus in the mobile app
+        </label>
+        <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Cancel</button>
+          <button type="submit" disabled={busy || oversized} className="rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">
+            {busy ? "Saving…" : campus ? "Save changes" : "Create campus"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function CampusesSection({
+  campuses,
+  sellers,
+  search,
+  setSearch,
+  onSave,
+  onToggleActive,
+  onDelete,
+}: {
+  campuses: Campus[];
+  sellers: Seller[];
+  search: string;
+  setSearch: (value: string) => void;
+  onSave: (
+    data: Record<string, string | number | boolean>,
+    imageFile: File | null,
+    campusId?: string
+  ) => Promise<boolean>;
+  onToggleActive: (campus: Campus) => Promise<unknown>;
+  onDelete: (campus: Campus) => void;
+}) {
+  const [editing, setEditing] = useState<Campus | "new" | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const q = search.trim().toLowerCase();
+  const visible = campuses.filter(
+    (campus) =>
+      !q ||
+      campus.name.toLowerCase().includes(q) ||
+      (campus.subtitle || "").toLowerCase().includes(q)
+  );
+
+  const sellerCountFor = (name: string) =>
+    sellers.filter((seller) => seller.campus.trim().toLowerCase() === name.trim().toLowerCase()).length;
+
+  const handleSave = async (data: Record<string, string | number | boolean>, imageFile: File | null) => {
+    setSaving(true);
+    try {
+      const saved = await onSave(data, imageFile, editing && editing !== "new" ? editing.id : undefined);
+      if (saved) setEditing(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <TableFrame
+        title="Campuses"
+        description="Manage the campus cards students see on the mobile app home screen."
+        actions={
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <SearchBox value={search} onChange={setSearch} placeholder="Search campuses" />
+            <button type="button" onClick={() => setEditing("new")} className={btnPrimary}>Add campus</button>
+          </div>
+        }
+      >
+        <div className="grid gap-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
+          {visible.map((campus) => {
+            const sellerCount = sellerCountFor(campus.name);
+            return (
+              <article key={campus.id} className="group overflow-hidden rounded-xl border border-slate-200 bg-white transition duration-200 hover:-translate-y-1 hover:border-brand-300 hover:shadow-lg">
+                <div className="relative h-32 overflow-hidden bg-emerald-50">
+                  {campus.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={campus.imageUrl} alt={`${campus.name} campus`} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                  )}
+                  <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-bold ${campus.isActive ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                    {campus.isActive ? "Visible in app" : "Hidden"}
+                  </span>
+                </div>
+                <div className="p-4">
+                  <h3 className="truncate font-bold text-slate-900">{campus.name}</h3>
+                  <p className="mt-1 truncate text-xs text-slate-500">{campus.subtitle || "No subtitle"}</p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    {sellerCount} seller{sellerCount === 1 ? "" : "s"} · order {campus.sortOrder}
+                  </p>
+                  <div className="mt-4 grid grid-cols-3 gap-2">
+                    <button type="button" onClick={() => setEditing(campus)} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50">
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onToggleActive(campus)}
+                      className={`rounded-lg border px-3 py-2 text-xs font-bold ${campus.isActive ? "border-amber-200 text-amber-700 hover:bg-amber-50" : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"}`}
+                    >
+                      {campus.isActive ? "Hide" : "Publish"}
+                    </button>
+                    <button type="button" onClick={() => onDelete(campus)} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50">
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        {!visible.length && <EmptyState title="No campuses found" message="Add a campus to show it on the mobile app home screen." />}
+      </TableFrame>
+
+      {editing !== null && (
+        <CampusFormModal
+          key={editing === "new" ? "new" : editing.id}
+          campus={editing === "new" ? null : editing}
+          busy={saving}
+          onClose={() => setEditing(null)}
+          onSave={(data, imageFile) => handleSave(data, imageFile)}
+        />
       )}
     </>
   );
